@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     init: true
     read_only: true
-    mem_limit: 256m
+    mem_limit: 384m
     pids_limit: 64
     env_file:
       - path: .env
@@ -16,6 +16,13 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
       ENABLE_APIDOCS: ${ENABLE_APIDOCS:-false}
+      ABUSE_PROTECTION_ENABLED: ${ABUSE_PROTECTION_ENABLED:-true}
+      ABUSE_MODE: ${ABUSE_MODE:-balanced}
+      ABUSE_WARN_SENSITIVE_SITES: ${ABUSE_WARN_SENSITIVE_SITES:-true}
+      ABUSE_EXTERNAL_LISTS_ENABLED: ${ABUSE_EXTERNAL_LISTS_ENABLED:-true}
+      ABUSE_USE_DEFAULT_LISTS: ${ABUSE_USE_DEFAULT_LISTS:-true}
+      ABUSE_LISTS_AUTO_UPDATE: ${ABUSE_LISTS_AUTO_UPDATE:-true}
+      ABUSE_LISTS_REFRESH_HOURS: ${ABUSE_LISTS_REFRESH_HOURS:-24}
       LOG_FILE: ${LOG_FILE:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     # Bound to loopback by default so the container cannot bypass host firewalls.

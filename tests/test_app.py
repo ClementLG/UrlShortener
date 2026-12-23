@@ -161,6 +161,7 @@ class UrlShortenerAppTests(unittest.TestCase):
             {'long_url': 'https://example.com', 'uses_limit': -5},
             {'long_url': 'https://example.com', 'uses_limit': 'abc'},
             {'long_url': 'https://example.com', 'uses_limit': True},
+            {'long_url': 'https://example.com', 'uses_limit': 1.5},
             {'long_url': 'https://example.com', 'long_url_option': 'yes'},
         ]
         for body in bad_payloads:
@@ -189,9 +190,14 @@ class UrlShortenerAppTests(unittest.TestCase):
         )
         client = app_with_base.test_client()
 
-        # Cannot shorten links pointing to PUBLIC_BASE_URL even if Host differs
-        res_loop = client.post('/api/urls', json={'long_url': 'https://s.example.com/abc'})
-        self.assertEqual(res_loop.status_code, 400)
+        # Cannot shorten links pointing to PUBLIC_BASE_URL even via :443, trailing dot, or spoofed Host
+        for self_url in (
+            'https://s.example.com/abc',
+            'https://s.example.com:443/abc',
+            'https://s.example.com./abc',
+        ):
+            res_loop = client.post('/api/urls', json={'long_url': self_url})
+            self.assertEqual(res_loop.status_code, 400, msg=f'Should block self-shortening for {self_url}')
 
         # Spoofed Host header does not pollute generated short_url or openapi.json
         res = client.post(
@@ -331,6 +337,7 @@ class UrlShortenerAppTests(unittest.TestCase):
                 'RATELIMIT_API': '2/minute',
                 'RATELIMIT_DEFAULT': '100/minute',
                 'TRUST_PROXY_COUNT': 0,
+                'ABUSE_EXTERNAL_LISTS_ENABLED': False,
             },
         )
         client = prod_app.test_client()

@@ -2,6 +2,7 @@ import datetime
 import re
 import secrets
 import string
+import unicodedata
 from urllib.parse import urlparse
 
 ALPHABET = string.ascii_letters + string.digits
@@ -27,9 +28,16 @@ RESERVED_CODES = frozenset({
 _DOMAIN_PATTERN = re.compile(
     r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9]{2,59})$'
 )
+_SHORT_CODE_PATTERN = re.compile(r'^[A-Za-z0-9]+$')
 _HOST_PORT_PATTERN = re.compile(r'^[a-zA-Z0-9.-]+:\d+(?:/.*)?$')
 _SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
 _CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f]+')
+_FORBIDDEN_UNICODE_CATEGORIES = frozenset({'Cc', 'Cf', 'Cs', 'Co', 'Cn'})
+
+
+def is_valid_short_code(code: str, max_length: int = 2048) -> bool:
+    """Return True if code is strictly ASCII alphanumeric and within max_length."""
+    return isinstance(code, str) and 1 <= len(code) <= max_length and _SHORT_CODE_PATTERN.match(code) is not None
 
 
 def utc_now() -> datetime.datetime:
@@ -85,10 +93,19 @@ def normalize_url(raw_url: str) -> str:
 
 
 def is_valid_url(url: str, max_length: int = 4096) -> bool:
-    """Validate that url is a well-formed http/https URL without embedded credentials."""
+    """Validate that url is a well-formed http/https URL without embedded credentials or BiDi chars."""
     if not isinstance(url, str) or not url or len(url) > max_length:
         return False
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+    if any(
+        ch.isspace()
+        or ord(ch) < 32
+        or ord(ch) == 127
+        or unicodedata.category(ch) in _FORBIDDEN_UNICODE_CATEGORIES
+        for ch in url
+    ):
+        return False
+    # Reject raw backslashes to eliminate RFC-3986 vs WHATWG browser parser differentials
+    if '\\' in url:
         return False
 
     try:

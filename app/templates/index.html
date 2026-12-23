@@ -54,11 +54,31 @@
         <div class="card card-body" id="history"></div>
     </div>
 
-    {% if config.ENABLE_APIDOCS %}
-    <div class="mt-4 text-center">
-        <a href="/apidocs/" target="_blank" rel="noopener noreferrer">API Documentation</a>
+    <div class="mt-4 d-flex justify-content-center align-items-center gap-3 flex-wrap small">
+        {% if config.ENABLE_APIDOCS %}
+        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="text-muted text-decoration-none">API Documentation</a>
+        <span class="text-muted" aria-hidden="true">&middot;</span>
+        {% endif %}
+        <button type="button" class="btn btn-link btn-sm text-muted p-0" data-bs-toggle="modal" data-bs-target="#lists-modal" id="lists-modal-btn">
+            Protection lists
+        </button>
     </div>
-    {% endif %}
+{% endblock %}
+
+{% block modals %}
+    <div class="modal fade" id="lists-modal" tabindex="-1" aria-labelledby="lists-modal-label" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="lists-modal-label">Anti-Abuse Protection Lists</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="lists-modal-body">
+                    <p class="text-muted text-center my-3">Loading protection status...</p>
+                </div>
+            </div>
+        </div>
+    </div>
 {% endblock %}
 
 {% block extra_js %}

@@ -29,6 +29,11 @@ def get_db() -> sqlite3.Connection:
         if db_path != ':memory:':
             db.execute('PRAGMA journal_mode = WAL')
             db.execute('PRAGMA synchronous = NORMAL')
+            if os.name == 'posix':
+                try:
+                    os.chmod(db_path, 0o600)
+                except OSError:
+                    pass
         g._database = db
     return db
 
@@ -47,6 +52,12 @@ def init_db(reset: bool = False):
         db.execute('DROP TABLE IF EXISTS urls')
     with current_app.open_resource('schema.sql', mode='r') as f:
         db.executescript(f.read())
+
+    # Non-destructive migration for existing databases created before warn_redirect existed
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(urls)').fetchall()}
+    if 'warn_redirect' not in columns:
+        db.execute('ALTER TABLE urls ADD COLUMN warn_redirect INTEGER NOT NULL DEFAULT 0')
+
     db.commit()
 
 

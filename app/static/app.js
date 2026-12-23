@@ -90,7 +90,7 @@ function renderError(container, message) {
     container.appendChild(alert);
 }
 
-function renderSuccess(container, shortUrl, shortCode) {
+function renderSuccess(container, shortUrl, shortCode, warningPage) {
     container.replaceChildren();
     if (!isSafeHttpUrl(shortUrl)) {
         renderError(container, 'Received an invalid short URL from the server.');
@@ -114,6 +114,13 @@ function renderSuccess(container, shortUrl, shortCode) {
     link.className = 'alert-link long-url';
     link.textContent = shortUrl;
     infoDiv.appendChild(link);
+
+    if (warningPage) {
+        const note = document.createElement('div');
+        note.className = 'small text-muted mt-1';
+        note.textContent = 'Note: visitors will see a destination preview page before being redirected.';
+        infoDiv.appendChild(note);
+    }
 
     const actionsDiv = document.createElement('div');
     actionsDiv.className = 'd-flex gap-2';
@@ -215,8 +222,147 @@ function displayHistory() {
     historyDiv.appendChild(footer);
 }
 
+function formatIsoTimestamp(isoString) {
+    if (!isoString) {
+        return 'Not yet updated';
+    }
+    const dt = new Date(isoString);
+    return Number.isNaN(dt.getTime()) ? isoString : dt.toLocaleString();
+}
+
+function makeBadge(text, className) {
+    const span = document.createElement('span');
+    span.className = 'badge ' + className;
+    span.textContent = text;
+    return span;
+}
+
+async function loadProtectionLists() {
+    const body = document.getElementById('lists-modal-body');
+    if (!body) {
+        return;
+    }
+
+    body.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'text-muted text-center my-3';
+    loading.textContent = 'Loading protection status...';
+    body.appendChild(loading);
+
+    try {
+        const resp = await fetch('/api/lists');
+        if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+        }
+        const data = await resp.json();
+        body.replaceChildren();
+
+        // Summary header
+        const summary = document.createElement('div');
+        summary.className = 'd-flex flex-wrap gap-2 align-items-center mb-3';
+        summary.appendChild(
+            data.enabled
+                ? makeBadge('Protection: ON', 'text-bg-success')
+                : makeBadge('Protection: OFF', 'text-bg-secondary')
+        );
+        summary.appendChild(makeBadge(`Mode: ${data.mode}`, 'text-bg-light border text-dark'));
+        if (data.auto_update) {
+            summary.appendChild(makeBadge(`Auto-update: every ${data.refresh_hours}h`, 'text-bg-light border text-dark'));
+        } else {
+            summary.appendChild(makeBadge('Auto-update: manual', 'text-bg-light border text-dark'));
+        }
+        body.appendChild(summary);
+
+        const lists = Array.isArray(data.lists) ? data.lists : [];
+        if (lists.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'text-muted small mb-0';
+            empty.textContent = 'No external lists configured (built-in heuristics and sensitive TLD rules remain active).';
+            body.appendChild(empty);
+            return;
+        }
+
+        const tableWrap = document.createElement('div');
+        tableWrap.className = 'table-responsive';
+
+        const table = document.createElement('table');
+        table.className = 'table table-sm align-middle mb-0';
+
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['List', 'Type', 'Domains', 'Last updated', 'Status'].forEach((label) => {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.className = 'small text-muted fw-semibold';
+            th.textContent = label;
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        const categoryBadges = {
+            sensitive: ['Sensitive', 'text-bg-warning'],
+            block: ['Block', 'text-bg-danger'],
+            allow: ['Allow', 'text-bg-info'],
+        };
+        const statusBadges = {
+            ok: ['Active', 'text-bg-success'],
+            fallback: ['Fallback', 'text-bg-warning'],
+            pending: ['Pending', 'text-bg-secondary'],
+            error: ['Error', 'text-bg-danger'],
+        };
+
+        lists.forEach((item) => {
+            const tr = document.createElement('tr');
+
+            const tdName = document.createElement('td');
+            tdName.className = 'fw-medium small';
+            tdName.textContent = item.name;
+            tr.appendChild(tdName);
+
+            const tdCat = document.createElement('td');
+            const [catLabel, catCls] = categoryBadges[item.category] || [item.category, 'text-bg-secondary'];
+            tdCat.appendChild(makeBadge(catLabel, catCls));
+            tr.appendChild(tdCat);
+
+            const tdCount = document.createElement('td');
+            tdCount.className = 'small text-nowrap';
+            tdCount.textContent = Number(item.domain_count || 0).toLocaleString();
+            tr.appendChild(tdCount);
+
+            const tdDate = document.createElement('td');
+            tdDate.className = 'small text-muted text-nowrap';
+            tdDate.textContent = formatIsoTimestamp(item.last_updated);
+            tr.appendChild(tdDate);
+
+            const tdStatus = document.createElement('td');
+            const [stLabel, stCls] = statusBadges[item.status] || [item.status, 'text-bg-secondary'];
+            tdStatus.appendChild(makeBadge(stLabel, stCls));
+            tr.appendChild(tdStatus);
+
+            tbody.appendChild(tr);
+        });
+
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        body.appendChild(tableWrap);
+    } catch {
+        body.replaceChildren();
+        const err = document.createElement('div');
+        err.className = 'alert alert-danger mb-0';
+        err.textContent = 'Could not load protection list status.';
+        body.appendChild(err);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     displayHistory();
+
+    const listsModal = document.getElementById('lists-modal');
+    if (listsModal) {
+        listsModal.addEventListener('show.bs.modal', loadProtectionLists);
+    }
 
     const form = document.getElementById('shorten-form');
     if (!form) {
@@ -258,7 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (response.ok) {
                 const shortCode = data.short_code || data.short_url.split('/').pop();
-                renderSuccess(resultDiv, data.short_url, shortCode);
+                renderSuccess(resultDiv, data.short_url, shortCode, Boolean(data.warning_page));
                 saveUrlToHistory(data.long_url || longUrl, data.short_url, shortCode);
                 displayHistory();
             } else {

@@ -16,6 +16,7 @@ from flask import (
     send_from_directory,
 )
 
+from .abuse import check_redirect_time_abuse, evaluate_url_abuse
 from .db import cleanup_expired_urls, get_db
 from .extensions import limiter
 from .utils import (
@@ -24,6 +25,7 @@ from .utils import (
     format_utc_db,
     format_utc_iso,
     generate_short_code,
+    is_valid_short_code,
     is_valid_url,
     normalize_url,
     parse_utc_datetime,
@@ -31,6 +33,8 @@ from .utils import (
     sanitize_for_log,
     utc_now,
 )
+
+MAX_USES_LIMIT = 1_000_000_000
 
 main_bp = Blueprint('main', __name__)
 logger = logging.getLogger(__name__)
@@ -119,6 +123,7 @@ def _build_openapi_spec(server_url: str) -> dict:
                                             'long_url': {'type': 'string'},
                                             'expires_at': {'type': 'string', 'format': 'date-time'},
                                             'uses_limit': {'type': 'integer', 'nullable': True},
+                                            'warning_page': {'type': 'boolean'},
                                         },
                                     }
                                 }
@@ -162,6 +167,14 @@ def _build_openapi_spec(server_url: str) -> dict:
                     'responses': {
                         '302': {'description': 'Redirect to the target URL.'},
                         '404': {'description': 'Short URL not found, expired, or depleted.'},
+                    },
+                }
+            },
+            '/api/lists': {
+                'get': {
+                    'summary': 'Get status and last update timestamps of anti-abuse protection lists',
+                    'responses': {
+                        '200': {'description': 'Protection configuration and list metadata.'},
                     },
                 }
             },
@@ -228,6 +241,25 @@ def apidocs():
     return render_template('apidocs.html')
 
 
+@main_bp.route('/api/lists', methods=['GET'])
+def get_protection_lists_status():
+    """Return status and last update timestamps of configured anti-abuse lists."""
+    manager = current_app.extensions.get('abuse_lists')
+    status = manager.get_status() if manager is not None else {
+        'auto_update': False,
+        'refresh_hours': 0,
+        'totals': {'sensitive': 0, 'block': 0, 'allow': 0},
+        'lists': [],
+    }
+    return jsonify({
+        'enabled': bool(current_app.config.get('ABUSE_PROTECTION_ENABLED', True)),
+        'external_lists_enabled': bool(current_app.config.get('ABUSE_EXTERNAL_LISTS_ENABLED', True)),
+        'mode': str(current_app.config.get('ABUSE_MODE', 'balanced')),
+        'warn_sensitive_sites': bool(current_app.config.get('ABUSE_WARN_SENSITIVE_SITES', True)),
+        **status,
+    }), 200
+
+
 @main_bp.route('/api/urls', methods=['POST'])
 @limiter.limit(_api_limit)
 def create_short_url():
@@ -253,14 +285,14 @@ def create_short_url():
 
     uses_limit = data.get('uses_limit')
     if uses_limit is not None and uses_limit != '':
-        if isinstance(uses_limit, bool):
+        if isinstance(uses_limit, (bool, float)):
             abort(400, description="The 'uses_limit' must be a positive integer.")
         try:
             uses_limit = int(uses_limit)
         except (ValueError, TypeError):
             abort(400, description="The 'uses_limit' must be a valid integer.")
-        if uses_limit <= 0:
-            abort(400, description="The 'uses_limit' must be a positive integer.")
+        if uses_limit <= 0 or uses_limit > MAX_USES_LIMIT:
+            abort(400, description=f"The 'uses_limit' must be between 1 and {MAX_USES_LIMIT}.")
     else:
         uses_limit = None
 
@@ -277,12 +309,43 @@ def create_short_url():
         )
         abort(400, description='The provided URL is not valid.')
 
-    # Prevent shortening links pointing back to this shortener instance
+    # Prevent shortening links pointing back to this shortener instance (including :443 or trailing dot)
     base_url = _public_base_url()
     parsed_target = urlparse(long_url)
-    own_hosts = {request.host.lower(), urlparse(base_url).netloc.lower()}
-    if parsed_target.netloc.lower() in own_hosts:
+    target_hostname = (parsed_target.hostname or '').rstrip('.').lower()
+    own_hostnames = set()
+    for candidate_url in (base_url, request.host_url):
+        host = (urlparse(candidate_url).hostname or '').rstrip('.').lower()
+        if host:
+            own_hostnames.add(host)
+    if target_hostname in own_hostnames:
         abort(400, description='Cannot shorten a URL pointing to this service.')
+
+    # Anti-abuse evaluation (phishing, malware, chained shorteners, sensitive sites, external lists)
+    verdict = evaluate_url_abuse(
+        long_url,
+        current_app.config,
+        list_manager=current_app.extensions.get('abuse_lists'),
+    )
+    if verdict.action == 'block':
+        logger.warning(
+            'Blocked abusive URL - IP: %s - Score: %d - Reasons: %s - Target: %s',
+            request.remote_addr,
+            verdict.score,
+            ','.join(verdict.reasons),
+            redact_url_for_log(long_url),
+        )
+        abort(400, description='This URL cannot be shortened due to anti-abuse protection.')
+
+    warn_redirect = 1 if verdict.action == 'warn' else 0
+    if warn_redirect:
+        logger.info(
+            'Flagged URL for preview warning - IP: %s - Score: %d - Reasons: %s - Target: %s',
+            request.remote_addr,
+            verdict.score,
+            ','.join(verdict.reasons),
+            redact_url_for_log(long_url),
+        )
 
     db = get_db()
 
@@ -310,8 +373,9 @@ def create_short_url():
         candidate = generate_short_code(length=code_length)
         try:
             db.execute(
-                'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit) VALUES (?, ?, ?, ?)',
-                (candidate, long_url, expiration_db, uses_limit),
+                'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit, warn_redirect) '
+                'VALUES (?, ?, ?, ?, ?)',
+                (candidate, long_url, expiration_db, uses_limit, warn_redirect),
             )
             db.commit()
             short_code = candidate
@@ -325,12 +389,13 @@ def create_short_url():
 
     short_url = base_url + short_code
     logger.info(
-        'URL created - IP: %s - Code: %s - Target: %s - Expires: %s - Limit: %s',
+        'URL created - IP: %s - Code: %s - Target: %s - Expires: %s - Limit: %s - Warn: %s',
         request.remote_addr,
         _short_code_for_log(short_code),
         redact_url_for_log(long_url),
         expiration_db,
         uses_limit or 'None',
+        bool(warn_redirect),
     )
     return jsonify({
         'short_url': short_url,
@@ -338,35 +403,68 @@ def create_short_url():
         'long_url': long_url,
         'expires_at': format_utc_iso(expiration_dt),
         'uses_limit': uses_limit,
+        'warning_page': bool(warn_redirect),
     }), 201
 
 
+def _max_short_code_length() -> int:
+    return max(
+        int(current_app.config.get('SHORT_CODE_LENGTH', 7)),
+        int(current_app.config.get('LONG_CODE_LENGTH', 2000)),
+        64,
+    )
+
+
 def _fetch_active_or_purge(short_code: str):
-    """Fetch a row by short_code, deleting and returning None if expired."""
+    """Fetch a row by short_code, rejecting invalid syntax, expired, unsafe, or blocked rows."""
+    if not is_valid_short_code(short_code, max_length=_max_short_code_length()):
+        return None, None, 'not_found'
+
     db = get_db()
     row = db.execute(
-        'SELECT long_url, expiration_date, clicks, uses_limit FROM urls WHERE short_code = ?',
+        'SELECT long_url, expiration_date, clicks, uses_limit, warn_redirect FROM urls WHERE short_code = ?',
         (short_code,),
     ).fetchone()
     if row is None:
-        return None, None, False
+        return None, None, 'not_found'
 
     expiration_dt = parse_utc_datetime(row['expiration_date'])
     if utc_now() >= expiration_dt:
         db.execute('DELETE FROM urls WHERE short_code = ?', (short_code,))
         db.commit()
-        return None, expiration_dt, True
+        return None, expiration_dt, 'expired'
 
-    return row, expiration_dt, False
+    parsed_target = urlparse(row['long_url'])
+    if parsed_target.scheme.lower() not in ('http', 'https'):
+        logger.warning('Refusing unsafe stored URL scheme for code: %s', _short_code_for_log(short_code))
+        return None, expiration_dt, 'invalid'
+
+    live_action = check_redirect_time_abuse(
+        row['long_url'],
+        current_app.config,
+        list_manager=current_app.extensions.get('abuse_lists'),
+    )
+    if live_action == 'block':
+        logger.warning(
+            'Blocked link via live blocklist - IP: %s - Code: %s -> %s',
+            request.remote_addr,
+            _short_code_for_log(short_code),
+            redact_url_for_log(row['long_url']),
+        )
+        return None, expiration_dt, 'blocked'
+
+    return row, expiration_dt, live_action
 
 
 @main_bp.route('/api/urls/<short_code>', methods=['GET'])
 @limiter.limit(_redirect_limit)
 def get_url_stats_api(short_code):
-    """Return JSON statistics for an active (non-expired) shortened URL."""
-    row, expiration_dt, was_expired = _fetch_active_or_purge(short_code)
-    if was_expired:
+    """Return JSON statistics for an active (non-expired, non-blocked) shortened URL."""
+    row, expiration_dt, status = _fetch_active_or_purge(short_code)
+    if status == 'expired':
         abort(404, description='This link has expired.')
+    if status == 'blocked':
+        abort(404, description='This link has been disabled by anti-abuse protection.')
     if row is None:
         abort(404, description='Short URL not found.')
 
@@ -383,6 +481,7 @@ def get_url_stats_api(short_code):
         'remaining_uses': max(uses_limit - clicks, 0) if uses_limit is not None else None,
         'expires_at': format_utc_iso(expiration_dt),
         'active': not is_depleted,
+        'warning_page': bool(row['warn_redirect']) or status == 'warn',
     })
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return resp, 200
@@ -392,9 +491,11 @@ def get_url_stats_api(short_code):
 @limiter.limit(_redirect_limit)
 def url_stats(short_code):
     """Display statistics page for a short URL."""
-    row, expiration_dt, was_expired = _fetch_active_or_purge(short_code)
-    if was_expired:
+    row, expiration_dt, status = _fetch_active_or_purge(short_code)
+    if status == 'expired':
         abort(404, description='This link has expired.')
+    if status == 'blocked':
+        abort(404, description='This link has been disabled by anti-abuse protection.')
     if row is None:
         abort(404, description='The requested short URL was not found or has expired.')
 
@@ -422,17 +523,23 @@ def url_stats(short_code):
 @limiter.limit(_redirect_limit)
 def redirect_to_long_url(short_code):
     """Redirect a short code to its corresponding long URL."""
-    row, _, was_expired = _fetch_active_or_purge(short_code)
-    if was_expired:
+    row, _, status = _fetch_active_or_purge(short_code)
+    if status == 'expired':
         logger.warning(
             'Attempted access to expired short URL - IP: %s - Code: %s',
             request.remote_addr,
             _short_code_for_log(short_code),
         )
         abort(404, description='This link has expired.')
-
+    if status == 'blocked':
+        abort(404, description='This link has been disabled by anti-abuse protection.')
+    if status == 'invalid':
+        abort(404, description='This link is invalid.')
     if row is None:
         abort(404, description='This link does not exist.')
+
+    target_url = row['long_url']
+    parsed_target = urlparse(target_url)
 
     db = get_db()
     # Atomically enforce uses_limit and increment click count
@@ -451,12 +558,42 @@ def redirect_to_long_url(short_code):
         )
         abort(404, description='This link has reached its usage limit.')
 
+    if row['warn_redirect'] or status == 'warn':
+        logger.info(
+            'Serving preview warning - IP: %s - Code: %s -> %s',
+            request.remote_addr,
+            _short_code_for_log(short_code),
+            redact_url_for_log(target_url),
+        )
+        target_host = parsed_target.netloc
+        target_host_ascii = ''
+        raw_hostname = (parsed_target.hostname or '').lower()
+        try:
+            ascii_hostname = raw_hostname.encode('idna').decode('ascii').lower()
+            if ascii_hostname != raw_hostname:
+                target_host_ascii = ascii_hostname
+        except UnicodeError:
+            pass
+
+        resp = Response(
+            render_template(
+                'redirect_warn.html',
+                target_url=target_url,
+                target_host=target_host,
+                target_host_ascii=target_host_ascii,
+            )
+        )
+        resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+
     logger.info(
         'Redirecting - IP: %s - Code: %s -> %s',
         request.remote_addr,
         _short_code_for_log(short_code),
-        redact_url_for_log(row['long_url']),
+        redact_url_for_log(target_url),
     )
-    resp = redirect(row['long_url'], code=302)
+    resp = redirect(target_url, code=302)
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    resp.headers['Cache-Control'] = 'no-store'
     return resp

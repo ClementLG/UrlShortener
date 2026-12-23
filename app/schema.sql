@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS urls (
   long_url TEXT NOT NULL,
   expiration_date DATETIME NOT NULL,
   clicks INTEGER NOT NULL DEFAULT 0,
-  uses_limit INTEGER DEFAULT NULL
+  uses_limit INTEGER DEFAULT NULL,
+  warn_redirect INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_urls_expiration_date ON urls (expiration_date);

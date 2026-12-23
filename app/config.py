@@ -29,6 +29,20 @@ def _parse_trusted_hosts(value):
     return items
 
 
+# Single source of truth for curated, maintained open-source anti-abuse lists.
+# Enabled when ABUSE_EXTERNAL_LISTS_ENABLED=true and ABUSE_USE_DEFAULT_LISTS=true.
+DEFAULT_SENSITIVE_LISTS = (
+    'https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/bank-website/list.json',
+)
+
+DEFAULT_BLOCK_LISTS = (
+    'https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/url-shortener/list.json',
+    'https://urlhaus.abuse.ch/downloads/hostfile/',
+    'https://openphish.com/feed.txt',
+    'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.mini.txt',
+)
+
+
 class Config:
     """Base configuration."""
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
@@ -71,6 +85,29 @@ class Config:
     )
     RATELIMIT_HEADERS_ENABLED = True
 
+    # --- Anti-Abuse Protection ---
+    ABUSE_PROTECTION_ENABLED = _parse_bool(os.environ.get('ABUSE_PROTECTION_ENABLED'), default=True)
+    # Modes: balanced (block high-risk + warn medium/sensitive), strict (block >= warn), log_only, off
+    ABUSE_MODE = os.environ.get('ABUSE_MODE', 'balanced').strip().lower()
+    ABUSE_WARN_SENSITIVE_SITES = _parse_bool(os.environ.get('ABUSE_WARN_SENSITIVE_SITES'), default=True)
+    ABUSE_WARN_THRESHOLD = int(os.environ.get('ABUSE_WARN_THRESHOLD', 40))
+    ABUSE_BLOCK_THRESHOLD = int(os.environ.get('ABUSE_BLOCK_THRESHOLD', 70))
+    ABUSE_ALLOWED_DOMAINS = _parse_csv(os.environ.get('ABUSE_ALLOWED_DOMAINS')) or []
+    ABUSE_BLOCKED_DOMAINS = _parse_csv(os.environ.get('ABUSE_BLOCKED_DOMAINS')) or []
+    # Master switch for all external/local domain lists (built-in defaults + annexed lists)
+    ABUSE_EXTERNAL_LISTS_ENABLED = _parse_bool(os.environ.get('ABUSE_EXTERNAL_LISTS_ENABLED'), default=True)
+    # Include the curated open-source lists (DEFAULT_SENSITIVE_LISTS / DEFAULT_BLOCK_LISTS)
+    ABUSE_USE_DEFAULT_LISTS = _parse_bool(os.environ.get('ABUSE_USE_DEFAULT_LISTS'), default=True)
+    # Extra lists to annex (comma-separated HTTPS URLs or local file paths)
+    ABUSE_SENSITIVE_LISTS = _parse_csv(os.environ.get('ABUSE_SENSITIVE_LISTS')) or []
+    ABUSE_BLOCK_LISTS = _parse_csv(os.environ.get('ABUSE_BLOCK_LISTS')) or []
+    ABUSE_ALLOW_LISTS = _parse_csv(os.environ.get('ABUSE_ALLOW_LISTS')) or []
+    ABUSE_LISTS_CACHE_DIR = os.environ.get('ABUSE_LISTS_CACHE_DIR', '').strip()
+    ABUSE_LISTS_AUTO_UPDATE = _parse_bool(os.environ.get('ABUSE_LISTS_AUTO_UPDATE'), default=True)
+    ABUSE_LISTS_REFRESH_HOURS = float(os.environ.get('ABUSE_LISTS_REFRESH_HOURS', 24))
+    ABUSE_LIST_MAX_BYTES = int(os.environ.get('ABUSE_LIST_MAX_BYTES', 15 * 1024 * 1024))
+    SAFE_BROWSING_API_KEY = os.environ.get('SAFE_BROWSING_API_KEY', '').strip()
+
     # --- Logging ---
     LOG_FILE = os.environ.get('LOG_FILE', 'logs/app.log')
     LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').upper()
@@ -94,6 +131,12 @@ class TestingConfig(Config):
     TRUSTED_HOSTS = None
     PUBLIC_BASE_URL = ''
     ENABLE_APIDOCS = True
+    ABUSE_EXTERNAL_LISTS_ENABLED = True
+    ABUSE_USE_DEFAULT_LISTS = False
+    ABUSE_SENSITIVE_LISTS = []
+    ABUSE_BLOCK_LISTS = []
+    ABUSE_ALLOW_LISTS = []
+    ABUSE_LISTS_AUTO_UPDATE = False
     LOG_FILE = ''
     DATABASE_URI = 'sqlite:///:memory:'
 

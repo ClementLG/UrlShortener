@@ -10,6 +10,7 @@ A simple, fast, self-hosted URL shortener built with Python, Flask, and SQLite. 
 - **Statistics**: HTML stats page (`/stats/<short_code>`) and JSON API (`/api/urls/<short_code>`).
 - **OpenAPI / Swagger UI**: Interactive API docs at `/apidocs/` backed by `/openapi.json`.
 - **Rate Limiting**: Configurable per-endpoint rate limiting via Flask-Limiter.
+- **Configurable Anti-Abuse Protection**: Contextual phishing/impersonation risk scoring, chained-shortener and executable download blocking, optional destination preview page for sensitive/ambiguous links, allowlist/blocklist overrides, and optional Google Safe Browsing v4 check.
 - **Production-Ready Docker Setup**: Python 3.13 slim image, non-root user, Gunicorn WSGI server, healthcheck (`/health`), persistent SQLite volume, and Docker log rotation.
 
 ## Quick Start with Docker
@@ -69,6 +70,22 @@ To explicitly reset the database schema:
 ```bash
 flask --app app init-db --reset
 ```
+
+To manually refresh configured external anti-abuse lists:
+```bash
+flask --app app refresh-lists
+```
+
+## External Anti-Abuse Lists
+
+Curated open-source lists are declared in a single place (`app/config.py`) and toggled with simple booleans:
+- `ABUSE_EXTERNAL_LISTS_ENABLED=true|false` — master toggle for all external/local lists.
+- `ABUSE_USE_DEFAULT_LISTS=true|false` — includes the 5 built-in maintained feeds automatically:
+  - **Sensitive (preview page)**: [MISP `bank-website`](https://github.com/MISP/misp-warninglists) (+ native `.gouv.fr`, `.gov`, `.bank`, etc.)
+  - **Block**: [MISP `url-shortener`](https://github.com/MISP/misp-warninglists), [URLhaus Malware (abuse.ch)](https://urlhaus.abuse.ch/), [OpenPhish](https://openphish.com/), and [HaGeZi TIF Mini](https://github.com/hagezi/dns-blocklists).
+- **Annex extra lists** via comma-separated HTTPS URLs or local file paths in `ABUSE_SENSITIVE_LISTS`, `ABUSE_BLOCK_LISTS`, or `ABUSE_ALLOW_LISTS` (automatically merged with defaults without duplicates).
+
+Supported formats are auto-detected: MISP warninglist JSON, JSON arrays, plain-text (1 domain/line), `hosts` files (`0.0.0.0 domain`), and Adblock syntax (`||domain^`). Each update downloads to a temporary staging file, validates parsing before atomically replacing the local copy in `/app/data/lists_cache`, and automatically falls back to the previous local copy on error. Automatic periodic updates are controlled via `ABUSE_LISTS_AUTO_UPDATE` and `ABUSE_LISTS_REFRESH_HOURS` (default `24h`), and list status/last-update dates are visible via the **Protection lists** button in the web UI (`GET /api/lists`).
 
 ## API Usage
 

@@ -12,6 +12,7 @@ services:
       TRUST_PROXY_COUNT: 0
       ENABLE_APIDOCS: "true"
       RATELIMIT_ENABLED: "false"
+      ABUSE_EXTERNAL_LISTS_ENABLED: ${ABUSE_EXTERNAL_LISTS_ENABLED:-false}
       LOG_FILE: ""
       LOG_LEVEL: DEBUG
     ports:
