@@ -4,13 +4,17 @@
 
 {% block content %}
     {% include 'partials/logo.html' %}
-    <h1 class="h3 mb-4 text-center">URL Shortener</h1>
+    <div class="text-center mb-4">
+        <h1 class="h3 app-title mb-1">URL Shortener</h1>
+        <p class="app-subtitle mb-0">Fast, temporary links with built-in protection</p>
+    </div>
 
-    <form id="shorten-form">
+    <form id="shorten-form" novalidate>
         <div class="form-floating mb-3">
-            <input type="text" class="form-control" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" required>
-            <label for="long_url">URL to shorten</label>
+            <input type="url" class="form-control" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" autofocus required>
+            <label for="long_url">Paste a long URL</label>
         </div>
+
         <div class="form-floating mb-3">
             <select class="form-select" id="duration" name="duration">
                 <option value="24h" selected>24 hours</option>
@@ -19,50 +23,55 @@
             </select>
             <label for="duration">Lifetime</label>
         </div>
+
         <div class="text-center mb-3">
-            <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#advanced-options" aria-expanded="false" aria-controls="advanced-options">
-                Advanced options
+            <button class="btn btn-link btn-toggle-section" type="button" data-bs-toggle="collapse" data-bs-target="#advanced-options" aria-expanded="false" aria-controls="advanced-options">
+                <span>Advanced options</span>
+                <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708"/>
+                </svg>
             </button>
         </div>
 
         <div class="collapse" id="advanced-options">
             <div class="form-floating mb-3">
-                <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1" step="1">
-                <label for="uses_limit">Usage Limit (optional)</label>
+                <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1" max="1000000000" step="1">
+                <label for="uses_limit">Usage limit (optional)</label>
             </div>
-            <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="long_url_option" name="long_url_option">
-                <label class="form-check-label" for="long_url_option">
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" role="switch" id="long_url_option" name="long_url_option">
+                <label class="form-check-label small" for="long_url_option">
                     Generate a very long URL
                 </label>
             </div>
         </div>
+
         <div class="d-grid">
-            <button type="submit" class="btn btn-primary btn-lg">Shorten</button>
+            <button type="submit" class="btn btn-primary btn-lg">Shorten URL</button>
         </div>
     </form>
 
     <div id="result" class="mt-4" aria-live="polite"></div>
 
-    <div class="text-center mt-4">
-        <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#history-collapse" aria-expanded="false" aria-controls="history-collapse" id="history-btn" disabled>
-            View History
+    <div class="text-center mt-3">
+        <button class="btn btn-soft btn-sm px-3" type="button" data-bs-toggle="collapse" data-bs-target="#history-collapse" aria-expanded="false" aria-controls="history-collapse" id="history-btn" disabled>
+            Recent links
         </button>
     </div>
 
     <div class="collapse mt-3" id="history-collapse">
-        <div class="card card-body" id="history"></div>
+        <div class="history-panel" id="history"></div>
     </div>
 
-    <div class="mt-4 d-flex justify-content-center align-items-center gap-3 flex-wrap small">
+    <footer class="app-footer">
         {% if config.ENABLE_APIDOCS %}
-        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="text-muted text-decoration-none">API Documentation</a>
-        <span class="text-muted" aria-hidden="true">&middot;</span>
+        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="app-footer-link">API Docs</a>
+        <span aria-hidden="true">&middot;</span>
         {% endif %}
-        <button type="button" class="btn btn-link btn-sm text-muted p-0" data-bs-toggle="modal" data-bs-target="#lists-modal" id="lists-modal-btn">
+        <button type="button" class="app-footer-link" data-bs-toggle="modal" data-bs-target="#lists-modal" id="lists-modal-btn">
             Protection lists
         </button>
-    </div>
+    </footer>
 {% endblock %}
 
 {% block modals %}
@@ -70,7 +79,7 @@
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h2 class="modal-title h5" id="lists-modal-label">Anti-Abuse Protection Lists</h2>
+                    <h2 class="modal-title h5 app-title" id="lists-modal-label">Anti-Abuse Protection Lists</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="lists-modal-body">

@@ -51,6 +51,8 @@ class Config:
 
     # Reject oversized HTTP bodies early (16 KiB is ample for JSON URL payloads)
     MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH', 16 * 1024))
+    # Cache static assets (CSS, JS, images) in browsers/proxies for 1 hour (with ETag revalidation)
+    SEND_FILE_MAX_AGE_DEFAULT = int(os.environ.get('STATIC_CACHE_MAX_AGE', 3600))
 
     DATABASE_URI = os.environ.get('DATABASE_URI', 'sqlite:///data/urls.db')
     SHORT_CODE_LENGTH = int(os.environ.get('SHORT_CODE_LENGTH', 7))

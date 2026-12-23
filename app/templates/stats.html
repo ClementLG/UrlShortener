@@ -5,8 +5,8 @@
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="text-center mb-4">
-        <h1 class="h3">URL Statistics</h1>
-        <p class="text-muted mb-2">Detailed information for your shortened link</p>
+        <h1 class="h3 app-title mb-1">Link Statistics</h1>
+        <p class="app-subtitle mb-2">Live metrics for your shortened URL</p>
         {% if url_data.is_depleted %}
             <span class="badge text-bg-warning">Usage Limit Reached</span>
         {% else %}
@@ -14,56 +14,56 @@
         {% endif %}
     </div>
 
-    <div class="row text-center g-4 mb-4">
-        <div class="col-md-6">
-            <div class="p-3 border bg-light rounded-3 h-100">
-                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" class="text-primary mb-2" viewBox="0 0 16 16" aria-hidden="true">
+    <div class="row text-center g-3 mb-4">
+        <div class="col-6">
+            <div class="stat-tile h-100">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="currentColor" class="text-primary mb-2" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M14.082 2.182a.5.5 0 0 1 .103.557L8.528 15.467a.5.5 0 0 1-.917-.007L5.57 10.694.803 8.652a.5.5 0 0 1-.006-.916l12.728-5.657a.5.5 0 0 1 .556.103z"/>
                 </svg>
-                <h2 class="h1 mb-0">{{ url_data.clicks }}</h2>
-                <p class="mb-0 text-muted">Total Clicks</p>
+                <div class="h2 mb-0 fw-semibold tabular-nums">{{ url_data.clicks }}</div>
+                <div class="small text-muted">Total Clicks</div>
             </div>
         </div>
-        <div class="col-md-6">
-            <div class="p-3 border bg-light rounded-3 h-100">
-                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" class="text-danger mb-2" viewBox="0 0 16 16" aria-hidden="true">
+        <div class="col-6">
+            <div class="stat-tile h-100 d-flex flex-column justify-content-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="currentColor" class="text-danger mb-2 mx-auto" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/>
                     <path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/>
                 </svg>
-                <h3 class="h5 mb-1">Expires on</h3>
-                <p class="mb-0 text-muted">
+                <div class="small fw-semibold mb-1">Expires on</div>
+                <div class="small text-muted tabular-nums">
                     <time id="expiration-time" datetime="{{ url_data.expiration_iso }}">{{ url_data.expiration_display }}</time>
-                </p>
+                </div>
             </div>
         </div>
     </div>
 
-    <ul class="list-group list-group-flush">
+    <ul class="list-group list-group-flush detail-list">
         <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <strong>Short URL</strong>
+            <span class="small text-muted fw-medium">Short URL</span>
             <div class="d-flex align-items-center gap-2 long-url">
-                <a href="{{ url_data.short_url }}" target="_blank" rel="noopener noreferrer" class="long-url" id="short-url-link">{{ url_data.short_url }}</a>
-                <button type="button" class="btn btn-sm btn-light" id="copy-short-url">Copy</button>
+                <a href="{{ url_data.short_url }}" target="_blank" rel="noopener noreferrer" class="long-url small fw-medium" id="short-url-link">{{ url_data.short_url }}</a>
+                <button type="button" class="btn btn-soft btn-sm" id="copy-short-url">Copy</button>
             </div>
         </li>
         <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <strong>Original URL</strong>
-            <a href="{{ url_data.long_url }}" target="_blank" rel="noopener noreferrer" class="long-url">{{ url_data.long_url }}</a>
+            <span class="small text-muted fw-medium">Destination</span>
+            <a href="{{ url_data.long_url }}" target="_blank" rel="noopener noreferrer" class="long-url small">{{ url_data.long_url }}</a>
         </li>
         {% if url_data.uses_limit is not none %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
-            <strong>Usage Limit</strong>
-            <span>{{ url_data.uses_limit }}</span>
+            <span class="small text-muted fw-medium">Usage limit</span>
+            <span class="small fw-semibold tabular-nums">{{ url_data.uses_limit }}</span>
         </li>
         <li class="list-group-item d-flex justify-content-between align-items-center">
-            <strong>Remaining Uses</strong>
-            <span>{{ url_data.remaining_uses }}</span>
+            <span class="small text-muted fw-medium">Remaining uses</span>
+            <span class="small fw-semibold tabular-nums">{{ url_data.remaining_uses }}</span>
         </li>
         {% endif %}
     </ul>
 
     <div class="mt-4 text-center">
-        <a href="/" class="btn btn-secondary">Back to Home</a>
+        <a href="/" class="btn btn-soft btn-sm px-3">Back to Home</a>
     </div>
 {% endblock %}
 

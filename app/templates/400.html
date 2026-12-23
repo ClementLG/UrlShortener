@@ -5,8 +5,8 @@
 
 {% block content %}
     {% include 'partials/logo.html' %}
-    <h1 class="display-1 text-primary">400</h1>
-    <h2 class="mb-4">Bad Request</h2>
-    <p class="lead text-muted">{{ error_message }}</p>
-    <a href="/" class="btn btn-primary mt-4">Back to Home</a>
+    <div class="error-code text-primary mb-2 tabular-nums">400</div>
+    <h1 class="h4 app-title mb-2">Bad Request</h1>
+    <p class="app-subtitle mb-4">{{ error_message }}</p>
+    <a href="/" class="btn btn-primary">Back to Home</a>
 {% endblock %}

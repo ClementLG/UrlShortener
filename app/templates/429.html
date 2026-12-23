@@ -5,8 +5,8 @@
 
 {% block content %}
     {% include 'partials/logo.html' %}
-    <h1 class="display-1 text-warning">429</h1>
-    <h2 class="mb-4">Too Many Requests</h2>
-    <p class="lead text-muted">You have exceeded the rate limit: {{ limit }}.</p>
-    <a href="/" class="btn btn-primary mt-4">Back to Home</a>
+    <div class="error-code text-warning mb-2 tabular-nums">429</div>
+    <h1 class="h4 app-title mb-2">Too Many Requests</h1>
+    <p class="app-subtitle mb-4">You have exceeded the rate limit: {{ limit }}.</p>
+    <a href="/" class="btn btn-primary">Back to Home</a>
 {% endblock %}

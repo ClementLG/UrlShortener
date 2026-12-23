@@ -66,28 +66,28 @@ async function copyToClipboard(text, button) {
         }
         button.textContent = 'Copied!';
         button.classList.add('btn-success');
-        button.classList.remove('btn-light');
+        button.classList.remove('btn-soft');
     } catch {
         button.textContent = 'Failed';
     }
     setTimeout(() => {
         button.textContent = originalText;
         button.classList.remove('btn-success');
-        button.classList.add('btn-light');
+        button.classList.add('btn-soft');
     }, 1500);
 }
 
 function renderError(container, message) {
     container.replaceChildren();
-    const alert = document.createElement('div');
-    alert.className = 'alert alert-danger';
-    alert.setAttribute('role', 'alert');
+    const box = document.createElement('div');
+    box.className = 'result-box result-box-error small';
+    box.setAttribute('role', 'alert');
 
     const strong = document.createElement('strong');
     strong.textContent = 'Error: ';
-    alert.appendChild(strong);
-    alert.appendChild(document.createTextNode(message));
-    container.appendChild(alert);
+    box.appendChild(strong);
+    box.appendChild(document.createTextNode(message));
+    container.appendChild(box);
 }
 
 function renderSuccess(container, shortUrl, shortCode, warningPage) {
@@ -97,51 +97,58 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
         return;
     }
 
-    const alert = document.createElement('div');
-    alert.className = 'alert alert-success';
-    alert.setAttribute('role', 'alert');
+    const box = document.createElement('div');
+    box.className = 'result-box result-box-success';
+    box.setAttribute('role', 'status');
+
+    const row = document.createElement('div');
+    row.className = 'd-flex justify-content-between align-items-center flex-wrap gap-2';
 
     const infoDiv = document.createElement('div');
-    const strong = document.createElement('strong');
-    strong.textContent = 'Success! ';
-    infoDiv.appendChild(strong);
-    infoDiv.appendChild(document.createTextNode('Your short URL is ready: '));
+    infoDiv.className = 'min-w-0';
+
+    const label = document.createElement('div');
+    label.className = 'small text-muted mb-1';
+    label.textContent = 'Your short link is ready';
+    infoDiv.appendChild(label);
 
     const link = document.createElement('a');
     link.href = shortUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.className = 'alert-link long-url';
+    link.className = 'fw-semibold long-url text-decoration-none';
     link.textContent = shortUrl;
     infoDiv.appendChild(link);
-
-    if (warningPage) {
-        const note = document.createElement('div');
-        note.className = 'small text-muted mt-1';
-        note.textContent = 'Note: visitors will see a destination preview page before being redirected.';
-        infoDiv.appendChild(note);
-    }
 
     const actionsDiv = document.createElement('div');
     actionsDiv.className = 'd-flex gap-2';
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'btn btn-sm btn-light';
+    copyBtn.className = 'btn btn-soft btn-sm';
     copyBtn.textContent = 'Copy';
     copyBtn.addEventListener('click', () => copyToClipboard(shortUrl, copyBtn));
 
     const statsLink = document.createElement('a');
     statsLink.href = '/stats/' + encodeURIComponent(shortCode);
-    statsLink.className = 'btn btn-sm btn-info';
+    statsLink.className = 'btn btn-soft btn-sm';
     statsLink.textContent = 'Stats';
 
     actionsDiv.appendChild(copyBtn);
     actionsDiv.appendChild(statsLink);
 
-    alert.appendChild(infoDiv);
-    alert.appendChild(actionsDiv);
-    container.appendChild(alert);
+    row.appendChild(infoDiv);
+    row.appendChild(actionsDiv);
+    box.appendChild(row);
+
+    if (warningPage) {
+        const note = document.createElement('div');
+        note.className = 'small text-muted mt-2 pt-2 border-top';
+        note.textContent = 'Note: visitors will see a destination preview page before being redirected.';
+        box.appendChild(note);
+    }
+
+    container.appendChild(box);
 }
 
 function displayHistory() {
@@ -159,16 +166,19 @@ function displayHistory() {
 
     if (history.length === 0) {
         historyBtn.disabled = true;
+        historyBtn.textContent = 'Recent links';
         const empty = document.createElement('p');
-        empty.className = 'text-center text-muted my-3';
-        empty.textContent = 'No history yet.';
+        empty.className = 'text-center text-muted small my-3';
+        empty.textContent = 'No recent links yet.';
         historyDiv.appendChild(empty);
         return;
     }
 
     historyBtn.disabled = false;
+    historyBtn.textContent = `Recent links (${history.length})`;
+
     const list = document.createElement('ul');
-    list.className = 'list-group list-group-flush';
+    list.className = 'list-group list-group-flush history-list';
 
     history.forEach((item) => {
         const shortCode = item.short_code || item.short_url.split('/').pop();
@@ -188,16 +198,16 @@ function displayHistory() {
         urlContainer.appendChild(link);
 
         const actions = document.createElement('div');
-        actions.className = 'text-nowrap d-flex gap-2';
+        actions.className = 'text-nowrap d-flex gap-1';
 
         const statsLink = document.createElement('a');
         statsLink.href = '/stats/' + encodeURIComponent(shortCode);
-        statsLink.className = 'btn btn-sm btn-info';
+        statsLink.className = 'btn btn-soft btn-sm';
         statsLink.textContent = 'Stats';
 
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
-        copyBtn.className = 'btn btn-sm btn-light';
+        copyBtn.className = 'btn btn-soft btn-sm';
         copyBtn.textContent = 'Copy';
         copyBtn.addEventListener('click', () => copyToClipboard(item.short_url, copyBtn));
 
@@ -210,10 +220,10 @@ function displayHistory() {
     });
 
     const footer = document.createElement('div');
-    footer.className = 'text-end p-2 border-top';
+    footer.className = 'text-end px-3 py-2 border-top';
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
-    clearBtn.className = 'btn btn-link btn-sm text-danger';
+    clearBtn.className = 'app-footer-link text-danger';
     clearBtn.textContent = 'Clear history';
     clearBtn.addEventListener('click', clearHistory);
     footer.appendChild(clearBtn);
@@ -265,11 +275,11 @@ async function loadProtectionLists() {
                 ? makeBadge('Protection: ON', 'text-bg-success')
                 : makeBadge('Protection: OFF', 'text-bg-secondary')
         );
-        summary.appendChild(makeBadge(`Mode: ${data.mode}`, 'text-bg-light border text-dark'));
+        summary.appendChild(makeBadge(`Mode: ${data.mode}`, 'bg-body-secondary text-body border'));
         if (data.auto_update) {
-            summary.appendChild(makeBadge(`Auto-update: every ${data.refresh_hours}h`, 'text-bg-light border text-dark'));
+            summary.appendChild(makeBadge(`Auto-update: every ${data.refresh_hours}h`, 'bg-body-secondary text-body border'));
         } else {
-            summary.appendChild(makeBadge('Auto-update: manual', 'text-bg-light border text-dark'));
+            summary.appendChild(makeBadge('Auto-update: manual', 'bg-body-secondary text-body border'));
         }
         body.appendChild(summary);
 
@@ -327,12 +337,12 @@ async function loadProtectionLists() {
             tr.appendChild(tdCat);
 
             const tdCount = document.createElement('td');
-            tdCount.className = 'small text-nowrap';
+            tdCount.className = 'small text-nowrap tabular-nums';
             tdCount.textContent = Number(item.domain_count || 0).toLocaleString();
             tr.appendChild(tdCount);
 
             const tdDate = document.createElement('td');
-            tdDate.className = 'small text-muted text-nowrap';
+            tdDate.className = 'small text-muted text-nowrap tabular-nums';
             tdDate.textContent = formatIsoTimestamp(item.last_updated);
             tr.appendChild(tdDate);
 
@@ -350,7 +360,7 @@ async function loadProtectionLists() {
     } catch {
         body.replaceChildren();
         const err = document.createElement('div');
-        err.className = 'alert alert-danger mb-0';
+        err.className = 'result-box result-box-error small';
         err.textContent = 'Could not load protection list status.';
         body.appendChild(err);
     }
@@ -377,6 +387,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const longUrlOption = document.getElementById('long_url_option').checked;
         const resultDiv = document.getElementById('result');
         const submitButton = form.querySelector('button[type="submit"]');
+
+        if (!longUrl) {
+            renderError(resultDiv, 'Please enter a URL to shorten.');
+            return;
+        }
 
         submitButton.disabled = true;
         submitButton.replaceChildren();
@@ -414,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
             renderError(resultDiv, 'Network error. Please check your connection and try again.');
         } finally {
             submitButton.disabled = false;
-            submitButton.textContent = 'Shorten';
+            submitButton.textContent = 'Shorten URL';
         }
     });
 });

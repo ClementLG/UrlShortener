@@ -5,8 +5,8 @@
 
 {% block content %}
     {% include 'partials/logo.html' %}
-    <h1 class="display-1 text-danger">500</h1>
-    <h2 class="mb-4">Internal Server Error</h2>
-    <p class="lead text-muted">Something went wrong on our end. We are looking into it.</p>
-    <a href="/" class="btn btn-primary mt-4">Back to Home</a>
+    <div class="error-code text-danger mb-2 tabular-nums">500</div>
+    <h1 class="h4 app-title mb-2">Internal Server Error</h1>
+    <p class="app-subtitle mb-4">Something went wrong on our end. Please try again later.</p>
+    <a href="/" class="btn btn-primary">Back to Home</a>
 {% endblock %}
