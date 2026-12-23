@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}429 - Too Many Requests{% endblock %}
+{% block title %}429 - {{ t.err_429_title }}{% endblock %}
 {% block container_class %}text-center{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="error-code text-warning mb-2 tabular-nums">429</div>
-    <h1 class="h4 app-title mb-2">Too Many Requests</h1>
-    <p class="app-subtitle mb-4">You have exceeded the rate limit: {{ limit }}.</p>
-    <a href="/" class="btn btn-primary">Back to Home</a>
+    <h1 class="h4 app-title mb-2">{{ t.err_429_title }}</h1>
+    <p class="app-subtitle mb-4">{{ t.err_429_msg }}: {{ limit }}.</p>
+    <a href="/" class="btn btn-primary">{{ t.btn_back_home }}</a>
 {% endblock %}

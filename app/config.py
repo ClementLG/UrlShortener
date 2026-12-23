@@ -42,6 +42,38 @@ DEFAULT_BLOCK_LISTS = (
     'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.mini.txt',
 )
 
+# Maintained open-source profanity/banned-word lists (EN + FR) for custom aliases.
+# Enabled when ABUSE_EXTERNAL_LISTS_ENABLED=true, ABUSE_USE_DEFAULT_LISTS=true,
+# and CUSTOM_SLUG_BANNED_WORDS_ENABLED=true.
+DEFAULT_BANNED_WORD_LISTS = (
+    'https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/master/en',
+    'https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/master/fr',
+)
+
+# Built-in core banned words for custom slugs (reserved routes, phishing/brand impersonation, critical abuse).
+# Always active offline when CUSTOM_SLUG_BANNED_WORDS_ENABLED=true; complemented by DEFAULT_BANNED_WORD_LISTS.
+DEFAULT_BANNED_SLUG_WORDS = (
+    # Reserved / system / impersonation paths
+    'admin', 'administrator', 'root', 'system', 'sysadmin', 'support', 'helpdesk',
+    'api', 'stats', 'apidocs', 'openapi', 'static', 'health', 'config', 'debug',
+    'login', 'logout', 'signin', 'signup', 'register', 'auth', 'oauth', 'sso',
+    'account', 'compte', 'dashboard', 'settings', 'billing', 'payment', 'paiement',
+    'security', 'securite', 'verify', 'verif', 'validation', 'password', 'motdepasse',
+    'recovery', 'reset', 'urgent', 'alerte', 'alert', 'remboursement', 'refund',
+    'wp-admin', 'wp-login', 'phpmyadmin', 'robots', 'favicon', 'sitemap', 'lang',
+    # Sensitive banks / gov / major brands (prevents deceptive custom slugs)
+    'paypal', 'bank', 'banque', 'credit', 'credit-agricole', 'creditagricole',
+    'bnp', 'bnpparibas', 'societegenerale', 'boursorama', 'boursobank', 'revolut',
+    'lcl', 'cic', 'caisse-epargne', 'credit-mutuel', 'banque-postale', 'laposte',
+    'chronopost', 'colissimo', 'mondialrelay', 'impots', 'ameli', 'caf', 'urssaf',
+    'ants', 'gouv', 'franceconnect', 'doctolib', 'microsoft', 'apple', 'icloud',
+    'google', 'amazon', 'netflix', 'binance', 'coinbase', 'ledger', 'metamask',
+    # Core abuse/malware/profanity fallback (expanded online by LDNOOBW EN + FR lists)
+    'scam', 'phish', 'malware', 'ransomware', 'trojan', 'virus', 'porn', 'xxx',
+    'fuck', 'shit', 'bitch', 'cunt', 'nazi', 'hitler',
+    'connard', 'salope', 'putain', 'merde', 'encule', 'batard', 'fdp', 'pute', 'nique',
+)
+
 
 class Config:
     """Base configuration."""
@@ -59,7 +91,26 @@ class Config:
     LONG_CODE_LENGTH = int(os.environ.get('LONG_CODE_LENGTH', 2000))
     MAX_URL_LENGTH = int(os.environ.get('MAX_URL_LENGTH', 4096))
     MAX_URLS = int(os.environ.get('MAX_URLS', 10000))
-    CLEANUP_PROBABILITY = float(os.environ.get('CLEANUP_PROBABILITY', 0.1))
+    CLEANUP_PROBABILITY = float(os.environ.get('CLEANUP_PROBABILITY', 0.05))
+
+    # --- Periodic SQLite Maintenance ---
+    DB_CLEANUP_ENABLED = _parse_bool(os.environ.get('DB_CLEANUP_ENABLED'), default=True)
+    DB_CLEANUP_INTERVAL_MINUTES = float(os.environ.get('DB_CLEANUP_INTERVAL_MINUTES', 30))
+    DB_CLEANUP_BATCH_SIZE = int(os.environ.get('DB_CLEANUP_BATCH_SIZE', 500))
+
+    # --- Custom Slug (Optional Alias) ---
+    CUSTOM_SLUG_ENABLED = _parse_bool(os.environ.get('CUSTOM_SLUG_ENABLED'), default=True)
+    CUSTOM_SLUG_MIN_LENGTH = int(os.environ.get('CUSTOM_SLUG_MIN_LENGTH', 4))
+    CUSTOM_SLUG_MAX_LENGTH = int(os.environ.get('CUSTOM_SLUG_MAX_LENGTH', 32))
+    CUSTOM_SLUG_BANNED_WORDS_ENABLED = _parse_bool(
+        os.environ.get('CUSTOM_SLUG_BANNED_WORDS_ENABLED'), default=True
+    )
+    CUSTOM_SLUG_BANNED_WORDS = _parse_csv(os.environ.get('CUSTOM_SLUG_BANNED_WORDS')) or []
+    # Extra external/local banned-word lists to annex (comma-separated HTTPS URLs or file paths)
+    CUSTOM_SLUG_BANNED_WORD_LISTS = _parse_csv(os.environ.get('CUSTOM_SLUG_BANNED_WORD_LISTS')) or []
+
+    # --- Preview Bot / HEAD Protection ---
+    IGNORE_PREVIEW_BOTS = _parse_bool(os.environ.get('IGNORE_PREVIEW_BOTS'), default=True)
 
     # Public canonical base URL (e.g. https://s.example.com) to prevent Host header spoofing
     PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').strip().rstrip('/')
@@ -138,7 +189,9 @@ class TestingConfig(Config):
     ABUSE_SENSITIVE_LISTS = []
     ABUSE_BLOCK_LISTS = []
     ABUSE_ALLOW_LISTS = []
+    CUSTOM_SLUG_BANNED_WORD_LISTS = []
     ABUSE_LISTS_AUTO_UPDATE = False
+    DB_CLEANUP_ENABLED = False
     LOG_FILE = ''
     DATABASE_URI = 'sqlite:///:memory:'
 

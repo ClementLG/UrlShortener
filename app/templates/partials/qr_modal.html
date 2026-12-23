@@ -1,0 +1,18 @@
+<div class="modal fade" id="qr-modal" tabindex="-1" aria-labelledby="qr-modal-label" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h6 app-title" id="qr-modal-label">{{ t.modal_qr_title }}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t.btn_close }}"></button>
+            </div>
+            <div class="modal-body text-center">
+                <div class="qr-canvas-box mx-auto mb-3" id="qr-svg-container"></div>
+                <div class="small text-muted font-monospace long-url mb-3" id="qr-url-text"></div>
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" id="qr-download-png">{{ t.btn_download_png }}</button>
+                    <button type="button" class="btn btn-soft btn-sm" id="qr-download-svg">{{ t.btn_download_svg }}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

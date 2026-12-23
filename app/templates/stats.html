@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 
-{% block title %}URL Statistics{% endblock %}
+{% block title %}{{ t.stats_page_title }}{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="text-center mb-4">
-        <h1 class="h3 app-title mb-1">Link Statistics</h1>
-        <p class="app-subtitle mb-2">Live metrics for your shortened URL</p>
+        <h1 class="h3 app-title mb-1">{{ t.stats_page_title }}</h1>
+        <p class="app-subtitle mb-2">{{ t.stats_subtitle }}</p>
         {% if url_data.is_depleted %}
-            <span class="badge text-bg-warning">Usage Limit Reached</span>
+            <span class="badge text-bg-warning">{{ t.stats_badge_depleted }}</span>
         {% else %}
-            <span class="badge text-bg-success">Active</span>
+            <span class="badge text-bg-success">{{ t.stats_badge_active }}</span>
         {% endif %}
     </div>
 
@@ -21,7 +21,7 @@
                     <path d="M14.082 2.182a.5.5 0 0 1 .103.557L8.528 15.467a.5.5 0 0 1-.917-.007L5.57 10.694.803 8.652a.5.5 0 0 1-.006-.916l12.728-5.657a.5.5 0 0 1 .556.103z"/>
                 </svg>
                 <div class="h2 mb-0 fw-semibold tabular-nums">{{ url_data.clicks }}</div>
-                <div class="small text-muted">Total Clicks</div>
+                <div class="small text-muted">{{ t.stats_total_clicks }}</div>
             </div>
         </div>
         <div class="col-6">
@@ -30,7 +30,7 @@
                     <path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/>
                     <path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/>
                 </svg>
-                <div class="small fw-semibold mb-1">Expires on</div>
+                <div class="small fw-semibold mb-1">{{ t.stats_expires_on }}</div>
                 <div class="small text-muted tabular-nums">
                     <time id="expiration-time" datetime="{{ url_data.expiration_iso }}">{{ url_data.expiration_display }}</time>
                 </div>
@@ -40,33 +40,42 @@
 
     <ul class="list-group list-group-flush detail-list">
         <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span class="small text-muted fw-medium">Short URL</span>
-            <div class="d-flex align-items-center gap-2 long-url">
+            <span class="small text-muted fw-medium">{{ t.stats_short_url }}</span>
+            <div class="d-flex align-items-center flex-wrap gap-2 long-url">
                 <a href="{{ url_data.short_url }}" target="_blank" rel="noopener noreferrer" class="long-url small fw-medium" id="short-url-link">{{ url_data.short_url }}</a>
-                <button type="button" class="btn btn-soft btn-sm" id="copy-short-url">Copy</button>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn btn-soft btn-sm" id="copy-short-url">{{ t.btn_copy }}</button>
+                    <button type="button" class="btn btn-soft btn-sm" id="qr-short-url" data-short-code="{{ url_data.short_code }}">{{ t.btn_qr }}</button>
+                </div>
             </div>
         </li>
         <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span class="small text-muted fw-medium">Destination</span>
+            <span class="small text-muted fw-medium">{{ t.stats_destination }}</span>
             <a href="{{ url_data.long_url }}" target="_blank" rel="noopener noreferrer" class="long-url small">{{ url_data.long_url }}</a>
         </li>
         {% if url_data.uses_limit is not none %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
-            <span class="small text-muted fw-medium">Usage limit</span>
+            <span class="small text-muted fw-medium">{{ t.stats_usage_limit }}</span>
             <span class="small fw-semibold tabular-nums">{{ url_data.uses_limit }}</span>
         </li>
         <li class="list-group-item d-flex justify-content-between align-items-center">
-            <span class="small text-muted fw-medium">Remaining uses</span>
+            <span class="small text-muted fw-medium">{{ t.stats_remaining_uses }}</span>
             <span class="small fw-semibold tabular-nums">{{ url_data.remaining_uses }}</span>
         </li>
         {% endif %}
     </ul>
 
     <div class="mt-4 text-center">
-        <a href="/" class="btn btn-soft btn-sm px-3">Back to Home</a>
+        <a href="/" class="btn btn-soft btn-sm px-3">{{ t.btn_back_home }}</a>
     </div>
 {% endblock %}
 
+{% block modals %}
+    {% include 'partials/qr_modal.html' %}
+{% endblock %}
+
 {% block extra_js %}
-<script src="{{ url_for('static', filename='stats.js') }}" defer></script>
+<script src="{{ asset_url('vendor/qrcode.min.js') }}" defer></script>
+<script src="{{ asset_url('qr.js') }}" defer></script>
+<script src="{{ asset_url('stats.js') }}" defer></script>
 {% endblock %}

@@ -80,13 +80,21 @@ body {
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Theme toggle button */
-.theme-toggle-btn {
+/* Top-right controls (language + theme) */
+.card-top-actions {
     position: absolute;
     top: 1.15rem;
     right: 1.15rem;
-    width: 2.25rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.lang-toggle-btn,
+.theme-toggle-btn {
     height: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0 0.5rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -94,18 +102,43 @@ body {
     border: 1px solid var(--app-border);
     background-color: var(--app-surface-subtle);
     color: var(--app-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-decoration: none;
     cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.lang-toggle-btn:hover,
 .theme-toggle-btn:hover {
     color: var(--app-text);
     border-color: var(--app-input-border);
 }
 
+.lang-toggle-btn:focus-visible,
 .theme-toggle-btn:focus-visible {
     outline: 2px solid var(--bs-primary);
     outline-offset: 2px;
+}
+
+/* QR Code quiet-zone box (always crisp white for reliable scanning in dark mode) */
+.qr-canvas-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.75rem;
+    background-color: #ffffff;
+    border: 1px solid var(--app-border);
+    border-radius: 0.9rem;
+    max-width: 240px;
+    width: 100%;
+}
+
+.qr-svg {
+    width: 100%;
+    height: auto;
+    display: block;
 }
 
 .theme-toggle-btn .icon-sun {

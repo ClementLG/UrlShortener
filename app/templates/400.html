@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}400 - Bad Request{% endblock %}
+{% block title %}400 - {{ t.err_400_title }}{% endblock %}
 {% block container_class %}text-center{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="error-code text-primary mb-2 tabular-nums">400</div>
-    <h1 class="h4 app-title mb-2">Bad Request</h1>
+    <h1 class="h4 app-title mb-2">{{ t.err_400_title }}</h1>
     <p class="app-subtitle mb-4">{{ error_message }}</p>
-    <a href="/" class="btn btn-primary">Back to Home</a>
+    <a href="/" class="btn btn-primary">{{ t.btn_back_home }}</a>
 {% endblock %}

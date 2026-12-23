@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}500 - Internal Server Error{% endblock %}
+{% block title %}500 - {{ t.err_500_title }}{% endblock %}
 {% block container_class %}text-center{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="error-code text-danger mb-2 tabular-nums">500</div>
-    <h1 class="h4 app-title mb-2">Internal Server Error</h1>
-    <p class="app-subtitle mb-4">Something went wrong on our end. Please try again later.</p>
-    <a href="/" class="btn btn-primary">Back to Home</a>
+    <h1 class="h4 app-title mb-2">{{ t.err_500_title }}</h1>
+    <p class="app-subtitle mb-4">{{ t.err_500_msg }}</p>
+    <a href="/" class="btn btn-primary">{{ t.btn_back_home }}</a>
 {% endblock %}

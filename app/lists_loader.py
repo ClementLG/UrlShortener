@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+import unicodedata
 from urllib.parse import urlparse
 import urllib.error
 import urllib.request
@@ -68,6 +69,8 @@ _DOMAIN_RE = re.compile(
     r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9]{2,59})$'
 )
 _HOSTS_PREFIX_RE = re.compile(r'^(?:0\.0\.0\.0|127\.0\.0\.1|::1|::)\s+')
+_NON_ALNUM_RE = re.compile(r'[^a-z0-9]+')
+_ALL_CATEGORIES = ('sensitive', 'block', 'allow', 'banned_words')
 
 
 def _utc_now_iso() -> str:
@@ -95,6 +98,9 @@ def source_display_name(source: str) -> str:
         return 'OpenPhish Community Feed'
     if 'phishing.database' in lower:
         return 'Phishing.Database'
+    if 'ldnoobw' in lower:
+        lang_seg = os.path.basename((urlparse(source).path or '').rstrip('/')).upper()
+        return f'LDNOOBW Banned Words ({lang_seg})' if lang_seg else 'LDNOOBW Banned Words'
 
     if lower.startswith(('http://', 'https://')):
         parsed = urlparse(source)
@@ -185,16 +191,72 @@ def parse_domain_list(content: str, strict_json: bool = False) -> set[str]:
     return domains
 
 
-def validate_list_content(content: str, source: str = '') -> set[str]:
+def _normalize_word_entry(raw: str) -> str | None:
+    """Normalize a profanity/banned-word entry to lowercase ASCII without accents."""
+    entry = raw.strip()
+    if not entry or entry.startswith(('#', '!', '//', ';')):
+        return None
+    if '#' in entry:
+        entry = entry.split('#', 1)[0].strip()
+    if not entry:
+        return None
+    # Strip diacritics (e.g. 'enculé' -> 'encule') so ASCII slugs match reliably
+    decomposed = unicodedata.normalize('NFKD', entry)
+    ascii_only = ''.join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+    compact = _NON_ALNUM_RE.sub('', ascii_only)
+    if len(compact) < 3 or len(compact) > 64:
+        return None
+    return compact
+
+
+def parse_word_list(content: str, strict_json: bool = False) -> set[str]:
+    """Parse banned words from JSON arrays, JSON dicts, or plain-text (1 word/phrase per line)."""
+    stripped = content.lstrip()
+    words: set[str] = set()
+
+    if strict_json or stripped.startswith('{') or stripped.startswith('['):
+        try:
+            data = json.loads(content)
+        except ValueError:
+            if strict_json:
+                raise ValueError('Invalid JSON payload')
+        else:
+            if isinstance(data, dict):
+                items = data.get('list') if 'list' in data else data.get('words')
+            else:
+                items = data
+            if not isinstance(items, list):
+                raise ValueError('JSON word list structure missing array of entries')
+            for item in items:
+                if isinstance(item, str):
+                    word = _normalize_word_entry(item)
+                    if word:
+                        words.add(word)
+            return words
+
+    for line in content.splitlines():
+        word = _normalize_word_entry(line)
+        if word:
+            words.add(word)
+    return words
+
+
+def validate_list_content(content: str, source: str = '', category: str = 'block') -> set[str]:
     """Validate list content before promoting it to production; raises ValueError on bad data."""
     if not isinstance(content, str) or not content.strip():
         raise ValueError('Empty list content')
 
     head = content.lstrip()[:512].lower()
     if head.startswith('<!doctype html') or head.startswith('<html'):
-        raise ValueError('Received HTML page instead of domain list')
+        raise ValueError('Received HTML page instead of list data')
 
     strict_json = source.lower().split('?', 1)[0].endswith('.json')
+    if category == 'banned_words':
+        entries = parse_word_list(content, strict_json=strict_json)
+        if not entries:
+            raise ValueError('No valid words parsed from list')
+        return entries
+
     domains = parse_domain_list(content, strict_json=strict_json)
     if not domains:
         raise ValueError('No valid domains parsed from list')
@@ -225,6 +287,7 @@ class ExternalListManager:
         sensitive_sources: list[str] | tuple[str, ...] = (),
         block_sources: list[str] | tuple[str, ...] = (),
         allow_sources: list[str] | tuple[str, ...] = (),
+        banned_word_sources: list[str] | tuple[str, ...] = (),
         cache_dir: str = '',
         refresh_hours: float = 24.0,
         auto_update: bool = True,
@@ -235,6 +298,7 @@ class ExternalListManager:
             'sensitive': tuple(s.strip() for s in sensitive_sources if s and s.strip()),
             'block': tuple(s.strip() for s in block_sources if s and s.strip()),
             'allow': tuple(s.strip() for s in allow_sources if s and s.strip()),
+            'banned_words': tuple(s.strip() for s in banned_word_sources if s and s.strip()),
         }
         self.cache_dir = cache_dir
         self.refresh_hours = float(refresh_hours)
@@ -248,14 +312,10 @@ class ExternalListManager:
         self._stop_event = threading.Event()
         self._scheduler_thread: threading.Thread | None = None
 
-        # Per-source active domain sets and metadata
+        # Per-source active entry sets and metadata
         self._source_domains: dict[tuple[str, str], frozenset[str]] = {}
         self._source_meta: dict[tuple[str, str], dict] = {}
-        self._domains: dict[str, frozenset[str]] = {
-            'sensitive': frozenset(),
-            'block': frozenset(),
-            'allow': frozenset(),
-        }
+        self._domains: dict[str, frozenset[str]] = {cat: frozenset() for cat in _ALL_CATEGORIES}
 
         for category, src_list in self.sources.items():
             for src in src_list:
@@ -280,7 +340,7 @@ class ExternalListManager:
         """Return a thread-safe public status summary of all configured lists."""
         with self._lock:
             items = []
-            for category in ('sensitive', 'block', 'allow'):
+            for category in _ALL_CATEGORIES:
                 for src in self.sources[category]:
                     meta = self._source_meta[(category, src)]
                     items.append({
@@ -293,7 +353,7 @@ class ExternalListManager:
             return {
                 'auto_update': self.auto_update,
                 'refresh_hours': self.refresh_hours,
-                'totals': {cat: len(self._domains[cat]) for cat in ('sensitive', 'block', 'allow')},
+                'totals': {cat: len(self._domains[cat]) for cat in _ALL_CATEGORIES},
                 'lists': items,
             }
 
@@ -314,7 +374,7 @@ class ExternalListManager:
                     cached = self._read_cache(src)
                     if cached is not None:
                         try:
-                            doms = validate_list_content(cached, source=src)
+                            doms = validate_list_content(cached, source=src, category=category)
                         except ValueError as exc:
                             logger.warning('Cached copy for %s failed validation: %s', src, exc)
                             continue
@@ -332,7 +392,7 @@ class ExternalListManager:
                     content = self._read_local_file(src)
                     if content is not None:
                         try:
-                            doms = validate_list_content(content, source=src)
+                            doms = validate_list_content(content, source=src, category=category)
                         except ValueError as exc:
                             logger.warning('Local list %s failed validation: %s', src, exc)
                             with self._lock:
@@ -401,7 +461,7 @@ class ExternalListManager:
     def refresh(self, force: bool = True) -> dict[str, int]:
         """Transactionally refresh all configured lists using staging validation & fallback."""
         if not self.has_sources():
-            return {'sensitive': 0, 'block': 0, 'allow': 0}
+            return {cat: 0 for cat in _ALL_CATEGORIES}
 
         with self._refresh_lock:
             for category, src_list in self.sources.items():
@@ -412,7 +472,7 @@ class ExternalListManager:
             self._write_metadata_file()
 
             with self._lock:
-                return {cat: len(self._domains[cat]) for cat in ('sensitive', 'block', 'allow')}
+                return {cat: len(self._domains[cat]) for cat in _ALL_CATEGORIES}
 
     def _update_single_source(self, category: str, source: str, force: bool) -> None:
         key = (category, source)
@@ -441,10 +501,10 @@ class ExternalListManager:
                     f.write(content)
                 with open(staging_path, 'r', encoding='utf-8', errors='replace') as f:
                     staged_content = f.read(self.max_bytes)
-                domains = validate_list_content(staged_content, source=source)
+                domains = validate_list_content(staged_content, source=source, category=category)
                 os.replace(staging_path, cache_path)
             else:
-                domains = validate_list_content(content, source=source)
+                domains = validate_list_content(content, source=source, category=category)
 
             with self._lock:
                 self._source_domains[key] = frozenset(domains)
@@ -475,7 +535,7 @@ class ExternalListManager:
                 cached = self._read_cache(source)
                 if cached is not None:
                     try:
-                        prev_doms = validate_list_content(cached, source=source)
+                        prev_doms = validate_list_content(cached, source=source, category=category)
                         with self._lock:
                             self._source_domains[key] = frozenset(prev_doms)
                             self._source_meta[key]['domain_count'] = len(prev_doms)
@@ -501,11 +561,12 @@ class ExternalListManager:
             )
 
     def _update_local_source(self, key: tuple[str, str], source: str, now_iso: str) -> None:
+        category = key[0]
         try:
             content = self._read_local_file(source)
             if content is None:
                 raise ValueError('Could not read local file')
-            domains = validate_list_content(content, source=source)
+            domains = validate_list_content(content, source=source, category=category)
             mtime_iso = self._file_mtime_iso(source) or now_iso
             with self._lock:
                 self._source_domains[key] = frozenset(domains)
@@ -528,7 +589,7 @@ class ExternalListManager:
 
     def _rebuild_category_sets(self) -> None:
         with self._lock:
-            for category in ('sensitive', 'block', 'allow'):
+            for category in _ALL_CATEGORIES:
                 merged: set[str] = set()
                 for src in self.sources[category]:
                     merged.update(self._source_domains.get((category, src), ()))
@@ -666,5 +727,6 @@ def register_cli(app) -> None:
         counts = manager.refresh(force=True)
         click.echo(
             f"Refreshed external lists: sensitive={counts['sensitive']}, "
-            f"block={counts['block']}, allow={counts['allow']}"
+            f"block={counts['block']}, allow={counts['allow']}, "
+            f"banned_words={counts['banned_words']}"
         )

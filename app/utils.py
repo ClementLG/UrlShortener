@@ -23,21 +23,110 @@ RESERVED_CODES = frozenset({
     'favicon.ico',
     'robots.txt',
     'test',
+    'lang',
 })
+
+# Messaging & social link-preview user-agent substrings that should not consume uses_limit
+_PREVIEW_BOT_SIGNATURES = (
+    'slackbot',
+    'discordbot',
+    'whatsapp',
+    'telegrambot',
+    'facebookexternalhit',
+    'facebot',
+    'twitterbot',
+    'linkedinbot',
+    'skypeuripreview',
+    'applebot',
+    'bingpreview',
+    'embedly',
+    'pinterest',
+    'vkshare',
+    'mattermost',
+    'microsoftpreview',
+    'teams',
+    'snapchat',
+    'viber',
+    'line/',
+    'signal',
+    'google-read-aloud',
+    'meta-externalagent',
+)
 
 _DOMAIN_PATTERN = re.compile(
     r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9]{2,59})$'
 )
-_SHORT_CODE_PATTERN = re.compile(r'^[A-Za-z0-9]+$')
+_SHORT_CODE_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
+_CUSTOM_SLUG_PATTERN = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$')
+_SLUG_TOKEN_SPLIT_RE = re.compile(r'[-_]+')
 _HOST_PORT_PATTERN = re.compile(r'^[a-zA-Z0-9.-]+:\d+(?:/.*)?$')
 _SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
 _CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f]+')
 _FORBIDDEN_UNICODE_CATEGORIES = frozenset({'Cc', 'Cf', 'Cs', 'Co', 'Cn'})
 
 
+def is_preview_bot(user_agent: str | None) -> bool:
+    """Return True if User-Agent belongs to a known messaging/social link-preview fetcher."""
+    if not user_agent:
+        return False
+    ua = user_agent.lower()
+    return any(sig in ua for sig in _PREVIEW_BOT_SIGNATURES)
+
+
 def is_valid_short_code(code: str, max_length: int = 2048) -> bool:
-    """Return True if code is strictly ASCII alphanumeric and within max_length."""
+    """Return True if code is strictly ASCII alphanumeric (plus optional _/-) within max_length."""
     return isinstance(code, str) and 1 <= len(code) <= max_length and _SHORT_CODE_PATTERN.match(code) is not None
+
+
+def validate_custom_slug(
+    slug: str,
+    min_length: int = 4,
+    max_length: int = 32,
+    banned_words: tuple[str, ...] | list[str] = (),
+    external_banned_words: frozenset[str] = frozenset(),
+) -> tuple[bool, str | None]:
+    """Validate an optional user-supplied custom slug against syntax, reserved names, and banned words."""
+    if not isinstance(slug, str):
+        return False, "The 'custom_slug' must be a string."
+
+    cleaned = slug.strip()
+    if len(cleaned) < min_length or len(cleaned) > max_length:
+        return False, f"Custom alias must be between {min_length} and {max_length} characters."
+
+    if not _CUSTOM_SLUG_PATTERN.match(cleaned) or '--' in cleaned or '__' in cleaned:
+        return False, 'Custom alias may only contain letters, numbers, single hyphens, or underscores.'
+
+    lower = cleaned.lower()
+    if lower in RESERVED_CODES:
+        return False, 'This custom alias is reserved.'
+
+    if banned_words or external_banned_words:
+        tokens = set(tok for tok in _SLUG_TOKEN_SPLIT_RE.split(lower) if tok)
+        compact = ''.join(_SLUG_TOKEN_SPLIT_RE.split(lower))
+
+        for raw_word in banned_words:
+            word = str(raw_word).strip().lower()
+            if not word:
+                continue
+            word_compact = ''.join(_SLUG_TOKEN_SPLIT_RE.split(word))
+            if not word_compact:
+                continue
+            if len(word_compact) <= 4:
+                if lower == word or word in tokens or word_compact in tokens:
+                    return False, 'This custom alias is not allowed.'
+            else:
+                if word_compact in compact:
+                    return False, 'This custom alias is not allowed.'
+
+        # External words are already normalized to lowercase ASCII without accents
+        if external_banned_words:
+            if tokens & external_banned_words or compact in external_banned_words:
+                return False, 'This custom alias is not allowed.'
+            for ext_word in external_banned_words:
+                if len(ext_word) >= 5 and ext_word in compact:
+                    return False, 'This custom alias is not allowed.'
+
+    return True, None
 
 
 def utc_now() -> datetime.datetime:

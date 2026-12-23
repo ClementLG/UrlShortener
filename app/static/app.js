@@ -3,6 +3,96 @@
 const HISTORY_KEY = 'url_history';
 const MAX_HISTORY = 10;
 
+const I18N = {
+    en: {
+        errorPrefix: 'Error: ',
+        enterUrl: 'Please enter a URL to shorten.',
+        invalidServerUrl: 'Received an invalid short URL from the server.',
+        readyLabel: 'Your short link is ready',
+        previewNote: 'Note: visitors will see a destination preview page before being redirected.',
+        copy: 'Copy',
+        copied: 'Copied!',
+        failed: 'Failed',
+        stats: 'Stats',
+        qr: 'QR',
+        recentLinks: 'Recent links',
+        noRecent: 'No recent links yet.',
+        clearHistory: 'Clear history',
+        shortening: 'Shortening...',
+        shortenBtn: 'Shorten URL',
+        networkError: 'Network error. Please check your connection and try again.',
+        requestFailed: 'Request failed',
+        loadingLists: 'Loading protection status...',
+        listsError: 'Could not load protection list status.',
+        protOn: 'Protection: ON',
+        protOff: 'Protection: OFF',
+        mode: 'Mode',
+        autoUpdateEvery: 'Auto-update: every',
+        autoUpdateManual: 'Auto-update: manual',
+        noLists: 'No external lists configured (built-in heuristics and sensitive TLD rules remain active).',
+        colList: 'List',
+        colType: 'Type',
+        colDomains: 'Entries',
+        colUpdated: 'Last updated',
+        colStatus: 'Status',
+        notUpdated: 'Not yet updated',
+        catSensitive: 'Sensitive',
+        catBlock: 'Block',
+        catAllow: 'Allow',
+        catBannedWords: 'Banned words',
+        stOk: 'Active',
+        stFallback: 'Fallback',
+        stPending: 'Pending',
+        stError: 'Error',
+    },
+    fr: {
+        errorPrefix: 'Erreur : ',
+        enterUrl: 'Veuillez saisir une URL à raccourcir.',
+        invalidServerUrl: 'URL raccourcie invalide reçue du serveur.',
+        readyLabel: 'Votre lien court est prêt',
+        previewNote: 'Note : les visiteurs verront une page d\u2019aperçu avant la redirection.',
+        copy: 'Copier',
+        copied: 'Copié !',
+        failed: 'Échec',
+        stats: 'Stats',
+        qr: 'QR',
+        recentLinks: 'Liens récents',
+        noRecent: 'Aucun lien récent pour le moment.',
+        clearHistory: 'Effacer l\u2019historique',
+        shortening: 'Raccourcissement...',
+        shortenBtn: 'Raccourcir',
+        networkError: 'Erreur réseau. Vérifiez votre connexion et réessayez.',
+        requestFailed: 'Échec de la requête',
+        loadingLists: 'Chargement du statut de protection...',
+        listsError: 'Impossible de charger le statut des listes.',
+        protOn: 'Protection : ACTIVE',
+        protOff: 'Protection : INACTIVE',
+        mode: 'Mode',
+        autoUpdateEvery: 'MAJ auto : toutes les',
+        autoUpdateManual: 'MAJ auto : manuelle',
+        noLists: 'Aucune liste externe configurée (les heuristiques intégrées et suffixes sensibles restent actifs).',
+        colList: 'Liste',
+        colType: 'Type',
+        colDomains: 'Entrées',
+        colUpdated: 'Dernière MAJ',
+        colStatus: 'Statut',
+        notUpdated: 'Pas encore mise à jour',
+        catSensitive: 'Sensible',
+        catBlock: 'Blocage',
+        catAllow: 'Autorisé',
+        catBannedWords: 'Mots bannis',
+        stOk: 'Active',
+        stFallback: 'Repli',
+        stPending: 'En attente',
+        stError: 'Erreur',
+    },
+};
+
+function t(key) {
+    const lang = (document.documentElement.getAttribute('lang') || 'en').toLowerCase() === 'fr' ? 'fr' : 'en';
+    return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+}
+
 function isSafeHttpUrl(value) {
     if (typeof value !== 'string') {
         return false;
@@ -64,11 +154,11 @@ async function copyToClipboard(text, button) {
             document.execCommand('copy');
             ta.remove();
         }
-        button.textContent = 'Copied!';
+        button.textContent = t('copied');
         button.classList.add('btn-success');
         button.classList.remove('btn-soft');
     } catch {
-        button.textContent = 'Failed';
+        button.textContent = t('failed');
     }
     setTimeout(() => {
         button.textContent = originalText;
@@ -84,7 +174,7 @@ function renderError(container, message) {
     box.setAttribute('role', 'alert');
 
     const strong = document.createElement('strong');
-    strong.textContent = 'Error: ';
+    strong.textContent = t('errorPrefix');
     box.appendChild(strong);
     box.appendChild(document.createTextNode(message));
     container.appendChild(box);
@@ -93,7 +183,7 @@ function renderError(container, message) {
 function renderSuccess(container, shortUrl, shortCode, warningPage) {
     container.replaceChildren();
     if (!isSafeHttpUrl(shortUrl)) {
-        renderError(container, 'Received an invalid short URL from the server.');
+        renderError(container, t('invalidServerUrl'));
         return;
     }
 
@@ -109,7 +199,7 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
 
     const label = document.createElement('div');
     label.className = 'small text-muted mb-1';
-    label.textContent = 'Your short link is ready';
+    label.textContent = t('readyLabel');
     infoDiv.appendChild(label);
 
     const link = document.createElement('a');
@@ -121,20 +211,31 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
     infoDiv.appendChild(link);
 
     const actionsDiv = document.createElement('div');
-    actionsDiv.className = 'd-flex gap-2';
+    actionsDiv.className = 'd-flex gap-1';
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'btn btn-soft btn-sm';
-    copyBtn.textContent = 'Copy';
+    copyBtn.textContent = t('copy');
     copyBtn.addEventListener('click', () => copyToClipboard(shortUrl, copyBtn));
+
+    const qrBtn = document.createElement('button');
+    qrBtn.type = 'button';
+    qrBtn.className = 'btn btn-soft btn-sm';
+    qrBtn.textContent = t('qr');
+    qrBtn.addEventListener('click', () => {
+        if (typeof window.openQrModal === 'function') {
+            window.openQrModal(shortUrl, shortCode);
+        }
+    });
 
     const statsLink = document.createElement('a');
     statsLink.href = '/stats/' + encodeURIComponent(shortCode);
     statsLink.className = 'btn btn-soft btn-sm';
-    statsLink.textContent = 'Stats';
+    statsLink.textContent = t('stats');
 
     actionsDiv.appendChild(copyBtn);
+    actionsDiv.appendChild(qrBtn);
     actionsDiv.appendChild(statsLink);
 
     row.appendChild(infoDiv);
@@ -144,7 +245,7 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
     if (warningPage) {
         const note = document.createElement('div');
         note.className = 'small text-muted mt-2 pt-2 border-top';
-        note.textContent = 'Note: visitors will see a destination preview page before being redirected.';
+        note.textContent = t('previewNote');
         box.appendChild(note);
     }
 
@@ -166,16 +267,16 @@ function displayHistory() {
 
     if (history.length === 0) {
         historyBtn.disabled = true;
-        historyBtn.textContent = 'Recent links';
+        historyBtn.textContent = t('recentLinks');
         const empty = document.createElement('p');
         empty.className = 'text-center text-muted small my-3';
-        empty.textContent = 'No recent links yet.';
+        empty.textContent = t('noRecent');
         historyDiv.appendChild(empty);
         return;
     }
 
     historyBtn.disabled = false;
-    historyBtn.textContent = `Recent links (${history.length})`;
+    historyBtn.textContent = `${t('recentLinks')} (${history.length})`;
 
     const list = document.createElement('ul');
     list.className = 'list-group list-group-flush history-list';
@@ -200,17 +301,28 @@ function displayHistory() {
         const actions = document.createElement('div');
         actions.className = 'text-nowrap d-flex gap-1';
 
+        const qrBtn = document.createElement('button');
+        qrBtn.type = 'button';
+        qrBtn.className = 'btn btn-soft btn-sm';
+        qrBtn.textContent = t('qr');
+        qrBtn.addEventListener('click', () => {
+            if (typeof window.openQrModal === 'function') {
+                window.openQrModal(item.short_url, shortCode);
+            }
+        });
+
         const statsLink = document.createElement('a');
         statsLink.href = '/stats/' + encodeURIComponent(shortCode);
         statsLink.className = 'btn btn-soft btn-sm';
-        statsLink.textContent = 'Stats';
+        statsLink.textContent = t('stats');
 
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'btn btn-soft btn-sm';
-        copyBtn.textContent = 'Copy';
+        copyBtn.textContent = t('copy');
         copyBtn.addEventListener('click', () => copyToClipboard(item.short_url, copyBtn));
 
+        actions.appendChild(qrBtn);
         actions.appendChild(statsLink);
         actions.appendChild(copyBtn);
 
@@ -224,7 +336,7 @@ function displayHistory() {
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'app-footer-link text-danger';
-    clearBtn.textContent = 'Clear history';
+    clearBtn.textContent = t('clearHistory');
     clearBtn.addEventListener('click', clearHistory);
     footer.appendChild(clearBtn);
 
@@ -234,7 +346,7 @@ function displayHistory() {
 
 function formatIsoTimestamp(isoString) {
     if (!isoString) {
-        return 'Not yet updated';
+        return t('notUpdated');
     }
     const dt = new Date(isoString);
     return Number.isNaN(dt.getTime()) ? isoString : dt.toLocaleString();
@@ -256,7 +368,7 @@ async function loadProtectionLists() {
     body.replaceChildren();
     const loading = document.createElement('p');
     loading.className = 'text-muted text-center my-3';
-    loading.textContent = 'Loading protection status...';
+    loading.textContent = t('loadingLists');
     body.appendChild(loading);
 
     try {
@@ -267,19 +379,18 @@ async function loadProtectionLists() {
         const data = await resp.json();
         body.replaceChildren();
 
-        // Summary header
         const summary = document.createElement('div');
         summary.className = 'd-flex flex-wrap gap-2 align-items-center mb-3';
         summary.appendChild(
             data.enabled
-                ? makeBadge('Protection: ON', 'text-bg-success')
-                : makeBadge('Protection: OFF', 'text-bg-secondary')
+                ? makeBadge(t('protOn'), 'text-bg-success')
+                : makeBadge(t('protOff'), 'text-bg-secondary')
         );
-        summary.appendChild(makeBadge(`Mode: ${data.mode}`, 'bg-body-secondary text-body border'));
+        summary.appendChild(makeBadge(`${t('mode')}: ${data.mode}`, 'bg-body-secondary text-body border'));
         if (data.auto_update) {
-            summary.appendChild(makeBadge(`Auto-update: every ${data.refresh_hours}h`, 'bg-body-secondary text-body border'));
+            summary.appendChild(makeBadge(`${t('autoUpdateEvery')} ${data.refresh_hours}h`, 'bg-body-secondary text-body border'));
         } else {
-            summary.appendChild(makeBadge('Auto-update: manual', 'bg-body-secondary text-body border'));
+            summary.appendChild(makeBadge(t('autoUpdateManual'), 'bg-body-secondary text-body border'));
         }
         body.appendChild(summary);
 
@@ -287,7 +398,7 @@ async function loadProtectionLists() {
         if (lists.length === 0) {
             const empty = document.createElement('p');
             empty.className = 'text-muted small mb-0';
-            empty.textContent = 'No external lists configured (built-in heuristics and sensitive TLD rules remain active).';
+            empty.textContent = t('noLists');
             body.appendChild(empty);
             return;
         }
@@ -300,7 +411,7 @@ async function loadProtectionLists() {
 
         const thead = document.createElement('thead');
         const headRow = document.createElement('tr');
-        ['List', 'Type', 'Domains', 'Last updated', 'Status'].forEach((label) => {
+        [t('colList'), t('colType'), t('colDomains'), t('colUpdated'), t('colStatus')].forEach((label) => {
             const th = document.createElement('th');
             th.scope = 'col';
             th.className = 'small text-muted fw-semibold';
@@ -312,15 +423,16 @@ async function loadProtectionLists() {
 
         const tbody = document.createElement('tbody');
         const categoryBadges = {
-            sensitive: ['Sensitive', 'text-bg-warning'],
-            block: ['Block', 'text-bg-danger'],
-            allow: ['Allow', 'text-bg-info'],
+            sensitive: [t('catSensitive'), 'text-bg-warning'],
+            block: [t('catBlock'), 'text-bg-danger'],
+            allow: [t('catAllow'), 'text-bg-info'],
+            banned_words: [t('catBannedWords'), 'text-bg-secondary'],
         };
         const statusBadges = {
-            ok: ['Active', 'text-bg-success'],
-            fallback: ['Fallback', 'text-bg-warning'],
-            pending: ['Pending', 'text-bg-secondary'],
-            error: ['Error', 'text-bg-danger'],
+            ok: [t('stOk'), 'text-bg-success'],
+            fallback: [t('stFallback'), 'text-bg-warning'],
+            pending: [t('stPending'), 'text-bg-secondary'],
+            error: [t('stError'), 'text-bg-danger'],
         };
 
         lists.forEach((item) => {
@@ -361,7 +473,7 @@ async function loadProtectionLists() {
         body.replaceChildren();
         const err = document.createElement('div');
         err.className = 'result-box result-box-error small';
-        err.textContent = 'Could not load protection list status.';
+        err.textContent = t('listsError');
         body.appendChild(err);
     }
 }
@@ -374,6 +486,17 @@ document.addEventListener('DOMContentLoaded', () => {
         listsModal.addEventListener('show.bs.modal', loadProtectionLists);
     }
 
+    const customSlugInput = document.getElementById('custom_slug');
+    const longUrlToggle = document.getElementById('long_url_option');
+    if (customSlugInput && longUrlToggle) {
+        longUrlToggle.addEventListener('change', () => {
+            customSlugInput.disabled = longUrlToggle.checked;
+            if (longUrlToggle.checked) {
+                customSlugInput.value = '';
+            }
+        });
+    }
+
     const form = document.getElementById('shorten-form');
     if (!form) {
         return;
@@ -384,12 +507,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const longUrl = document.getElementById('long_url').value.trim();
         const duration = document.getElementById('duration').value;
         const usesLimit = document.getElementById('uses_limit').value;
-        const longUrlOption = document.getElementById('long_url_option').checked;
+        const longUrlOption = longUrlToggle ? longUrlToggle.checked : false;
+        const customSlug = customSlugInput ? customSlugInput.value.trim() : '';
         const resultDiv = document.getElementById('result');
         const submitButton = form.querySelector('button[type="submit"]');
 
         if (!longUrl) {
-            renderError(resultDiv, 'Please enter a URL to shorten.');
+            renderError(resultDiv, t('enterUrl'));
             return;
         }
 
@@ -400,18 +524,23 @@ document.addEventListener('DOMContentLoaded', () => {
         spinner.setAttribute('role', 'status');
         spinner.setAttribute('aria-hidden', 'true');
         submitButton.appendChild(spinner);
-        submitButton.appendChild(document.createTextNode('Shortening...'));
+        submitButton.appendChild(document.createTextNode(t('shortening')));
+
+        const bodyPayload = {
+            long_url: longUrl,
+            duration: duration,
+            uses_limit: usesLimit ? parseInt(usesLimit, 10) : null,
+            long_url_option: longUrlOption,
+        };
+        if (customSlug) {
+            bodyPayload.custom_slug = customSlug;
+        }
 
         try {
             const response = await fetch('/api/urls', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    long_url: longUrl,
-                    duration: duration,
-                    uses_limit: usesLimit ? parseInt(usesLimit, 10) : null,
-                    long_url_option: longUrlOption,
-                }),
+                body: JSON.stringify(bodyPayload),
             });
 
             const contentType = response.headers.get('content-type') || '';
@@ -423,13 +552,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 saveUrlToHistory(data.long_url || longUrl, data.short_url, shortCode);
                 displayHistory();
             } else {
-                renderError(resultDiv, data.error || `Request failed (${response.status}).`);
+                renderError(resultDiv, data.error || `${t('requestFailed')} (${response.status}).`);
             }
         } catch {
-            renderError(resultDiv, 'Network error. Please check your connection and try again.');
+            renderError(resultDiv, t('networkError'));
         } finally {
             submitButton.disabled = false;
-            submitButton.textContent = 'Shorten URL';
+            submitButton.textContent = t('shortenBtn');
         }
     });
 });

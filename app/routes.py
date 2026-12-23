@@ -17,14 +17,17 @@ from flask import (
 )
 
 from .abuse import check_redirect_time_abuse, evaluate_url_abuse
+from .config import DEFAULT_BANNED_SLUG_WORDS
 from .db import cleanup_expired_urls, get_db
 from .extensions import limiter
+from .i18n import SUPPORTED_LANGS
 from .utils import (
     ALLOWED_DURATIONS,
     calculate_expiration_date,
     format_utc_db,
     format_utc_iso,
     generate_short_code,
+    is_preview_bot,
     is_valid_short_code,
     is_valid_url,
     normalize_url,
@@ -32,6 +35,7 @@ from .utils import (
     redact_url_for_log,
     sanitize_for_log,
     utc_now,
+    validate_custom_slug,
 )
 
 MAX_USES_LIMIT = 1_000_000_000
@@ -104,6 +108,11 @@ def _build_openapi_spec(server_url: str) -> dict:
                                             'type': 'boolean',
                                             'default': False,
                                             'description': 'Generate an intentionally very long code instead of a short one.',
+                                        },
+                                        'custom_slug': {
+                                            'type': 'string',
+                                            'nullable': True,
+                                            'description': 'Optional custom alias (letters, numbers, hyphens, underscores).',
                                         },
                                     },
                                 }
@@ -197,6 +206,34 @@ def index():
     return render_template('index.html')
 
 
+@main_bp.route('/lang/<lang_code>', methods=['GET'])
+def set_language(lang_code):
+    """Persist user language preference (fr/en) in a SameSite=Lax cookie and redirect safely."""
+    if lang_code not in SUPPORTED_LANGS:
+        abort(404)
+
+    next_path = '/'
+    referrer = request.referrer or ''
+    if referrer:
+        parsed_ref = urlparse(referrer)
+        ref_host = (parsed_ref.hostname or '').rstrip('.').lower()
+        req_host = (urlparse(request.host_url).hostname or '').rstrip('.').lower()
+        if ref_host == req_host and parsed_ref.path.startswith('/') and not parsed_ref.path.startswith('//'):
+            next_path = parsed_ref.path
+
+    resp = redirect(next_path, code=302)
+    resp.set_cookie(
+        'lang',
+        lang_code,
+        max_age=365 * 24 * 3600,
+        httponly=True,
+        samesite='Lax',
+        secure=request.is_secure,
+    )
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
 @main_bp.route('/health', methods=['GET'])
 @limiter.exempt
 def health():
@@ -264,7 +301,7 @@ def get_protection_lists_status():
 @limiter.limit(_api_limit)
 def create_short_url():
     """Create a new short URL."""
-    if random.random() < current_app.config['CLEANUP_PROBABILITY']:
+    if not current_app.config.get('DB_CLEANUP_ENABLED', True) and random.random() < current_app.config['CLEANUP_PROBABILITY']:
         try:
             cleanup_expired_urls()
         except sqlite3.Error:
@@ -299,6 +336,38 @@ def create_short_url():
     long_url_option = data.get('long_url_option', False)
     if not isinstance(long_url_option, bool):
         abort(400, description="The 'long_url_option' must be a boolean.")
+
+    custom_slug = data.get('custom_slug')
+    if custom_slug is not None and custom_slug != '':
+        if not current_app.config.get('CUSTOM_SLUG_ENABLED', True):
+            abort(400, description='Custom aliases are disabled.')
+        if not isinstance(custom_slug, str):
+            abort(400, description="The 'custom_slug' must be a string.")
+        custom_slug = custom_slug.strip()
+        if long_url_option:
+            abort(400, description="Cannot combine 'custom_slug' with 'long_url_option'.")
+
+        banned_words: tuple[str, ...] = ()
+        external_banned_words: frozenset[str] = frozenset()
+        if current_app.config.get('CUSTOM_SLUG_BANNED_WORDS_ENABLED', True):
+            banned_words = (
+                *DEFAULT_BANNED_SLUG_WORDS,
+                *(current_app.config.get('CUSTOM_SLUG_BANNED_WORDS') or ()),
+            )
+            list_mgr = current_app.extensions.get('abuse_lists')
+            if list_mgr is not None:
+                external_banned_words = list_mgr.get_domains('banned_words')
+        is_ok, slug_err = validate_custom_slug(
+            custom_slug,
+            min_length=int(current_app.config.get('CUSTOM_SLUG_MIN_LENGTH', 4)),
+            max_length=int(current_app.config.get('CUSTOM_SLUG_MAX_LENGTH', 32)),
+            banned_words=banned_words,
+            external_banned_words=external_banned_words,
+        )
+        if not is_ok:
+            abort(400, description=slug_err)
+    else:
+        custom_slug = None
 
     long_url = normalize_url(raw_url)
     if not is_valid_url(long_url, max_length=current_app.config['MAX_URL_LENGTH']):
@@ -369,23 +438,47 @@ def create_short_url():
     )
 
     short_code = None
-    for _ in range(10):
-        candidate = generate_short_code(length=code_length)
+    if custom_slug is not None:
+        # Allow reclaiming a custom slug if the previous owner has already expired
+        existing = db.execute(
+            'SELECT expiration_date FROM urls WHERE short_code = ?',
+            (custom_slug,),
+        ).fetchone()
+        if existing is not None:
+            if utc_now() >= parse_utc_datetime(existing['expiration_date']):
+                db.execute('DELETE FROM urls WHERE short_code = ?', (custom_slug,))
+                db.commit()
+            else:
+                return jsonify(error='This custom alias is already in use.'), 409
+
         try:
             db.execute(
                 'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit, warn_redirect) '
                 'VALUES (?, ?, ?, ?, ?)',
-                (candidate, long_url, expiration_db, uses_limit, warn_redirect),
+                (custom_slug, long_url, expiration_db, uses_limit, warn_redirect),
             )
             db.commit()
-            short_code = candidate
-            break
+            short_code = custom_slug
         except sqlite3.IntegrityError:
-            continue
+            return jsonify(error='This custom alias is already in use.'), 409
+    else:
+        for _ in range(10):
+            candidate = generate_short_code(length=code_length)
+            try:
+                db.execute(
+                    'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit, warn_redirect) '
+                    'VALUES (?, ?, ?, ?, ?)',
+                    (candidate, long_url, expiration_db, uses_limit, warn_redirect),
+                )
+                db.commit()
+                short_code = candidate
+                break
+            except sqlite3.IntegrityError:
+                continue
 
-    if short_code is None:
-        logger.error('Failed to allocate unique short code after 10 attempts')
-        abort(500)
+        if short_code is None:
+            logger.error('Failed to allocate unique short code after 10 attempts')
+            abort(500)
 
     short_url = base_url + short_code
     logger.info(
@@ -540,6 +633,43 @@ def redirect_to_long_url(short_code):
 
     target_url = row['long_url']
     parsed_target = urlparse(target_url)
+
+    # Check if already depleted before serving HEAD / preview bots
+    if row['uses_limit'] is not None and row['clicks'] >= row['uses_limit']:
+        logger.warning(
+            'Attempted access to depleted short URL - IP: %s - Code: %s',
+            request.remote_addr,
+            _short_code_for_log(short_code),
+        )
+        abort(404, description='This link has reached its usage limit.')
+
+    # Protect uses_limit and click counters from HEAD probes and messaging link-preview bots
+    if request.method == 'HEAD':
+        resp = Response('', status=200 if (row['warn_redirect'] or status == 'warn') else 302)
+        if not (row['warn_redirect'] or status == 'warn'):
+            resp.headers['Location'] = target_url
+        resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+
+    if current_app.config.get('IGNORE_PREVIEW_BOTS', True) and is_preview_bot(
+        request.headers.get('User-Agent')
+    ):
+        logger.info(
+            'Preview bot ignored (click not counted) - IP: %s - Code: %s',
+            request.remote_addr,
+            _short_code_for_log(short_code),
+        )
+        resp = Response(
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="robots" content="noindex,nofollow">'
+            '<title>Shortened Link</title></head><body></body></html>',
+            status=200,
+            mimetype='text/html',
+        )
+        resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
 
     db = get_db()
     # Atomically enforce uses_limit and increment click count

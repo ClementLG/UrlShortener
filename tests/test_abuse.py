@@ -285,7 +285,7 @@ class ExternalListsTests(unittest.TestCase):
             # First refresh fetches remote HTTPS feed and caches it on disk
             with patch.object(mgr, '_fetch_remote', return_value='remote-phish.example.org\n'):
                 counts = mgr.refresh(force=True)
-            self.assertEqual(counts, {'sensitive': 2, 'block': 3, 'allow': 1})
+            self.assertEqual(counts, {'sensitive': 2, 'block': 3, 'allow': 1, 'banned_words': 0})
 
             # Subsequent offline refresh falls back to cached remote feed
             with patch.object(mgr, '_fetch_remote', return_value=None):

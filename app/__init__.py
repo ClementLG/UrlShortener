@@ -1,23 +1,31 @@
+import hashlib
 import logging
 from logging.handlers import TimedRotatingFileHandler
 import os
 import sys
 
-from flask import Flask, abort, request
+from flask import Flask, abort, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db as db_module
-from .config import DEFAULT_BLOCK_LISTS, DEFAULT_SENSITIVE_LISTS, config_by_name
+from .config import (
+    DEFAULT_BANNED_WORD_LISTS,
+    DEFAULT_BLOCK_LISTS,
+    DEFAULT_SENSITIVE_LISTS,
+    config_by_name,
+)
 from .errors import errors_bp
 from .extensions import limiter
+from .i18n import get_locale, get_translations
 from .lists_loader import ExternalListManager, register_cli as register_lists_cli
 from .routes import main_bp
 
+# Pure 'self' CSP for all app pages (Bootstrap & QR generator are vendored locally!)
 _DEFAULT_CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://cdn.jsdelivr.net; "
-    "style-src 'self' https://cdn.jsdelivr.net; "
-    "img-src 'self' data:; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
     "font-src 'self'; "
     "connect-src 'self'; "
     "frame-ancestors 'none'; "
@@ -49,10 +57,12 @@ def _merge_unique(defaults, extra) -> tuple[str, ...]:
     return tuple(merged)
 
 
-def _resolve_external_list_sources(cfg: dict) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    """Resolve effective (sensitive, block, allow) list sources from config flags."""
+def _resolve_external_list_sources(
+    cfg: dict,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Resolve effective (sensitive, block, allow, banned_words) list sources from config flags."""
     if not cfg.get('ABUSE_PROTECTION_ENABLED', True) or not cfg.get('ABUSE_EXTERNAL_LISTS_ENABLED', True):
-        return (), (), ()
+        return (), (), (), ()
 
     use_defaults = bool(cfg.get('ABUSE_USE_DEFAULT_LISTS', True))
     sensitive = _merge_unique(
@@ -64,7 +74,14 @@ def _resolve_external_list_sources(cfg: dict) -> tuple[tuple[str, ...], tuple[st
         cfg.get('ABUSE_BLOCK_LISTS'),
     )
     allow = _merge_unique((), cfg.get('ABUSE_ALLOW_LISTS'))
-    return sensitive, block, allow
+
+    banned_words: tuple[str, ...] = ()
+    if cfg.get('CUSTOM_SLUG_ENABLED', True) and cfg.get('CUSTOM_SLUG_BANNED_WORDS_ENABLED', True):
+        banned_words = _merge_unique(
+            DEFAULT_BANNED_WORD_LISTS if use_defaults else (),
+            cfg.get('CUSTOM_SLUG_BANNED_WORD_LISTS'),
+        )
+    return sensitive, block, allow, banned_words
 
 
 def _configure_logging(app: Flask) -> None:
@@ -130,11 +147,14 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
         if db_path != ':memory:':
             cache_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), 'lists_cache')
 
-    sensitive_sources, block_sources, allow_sources = _resolve_external_list_sources(app.config)
+    sensitive_sources, block_sources, allow_sources, banned_word_sources = _resolve_external_list_sources(
+        app.config
+    )
     list_manager = ExternalListManager(
         sensitive_sources=sensitive_sources,
         block_sources=block_sources,
         allow_sources=allow_sources,
+        banned_word_sources=banned_word_sources,
         cache_dir=cache_dir,
         refresh_hours=app.config.get('ABUSE_LISTS_REFRESH_HOURS', 24),
         auto_update=app.config.get('ABUSE_LISTS_AUTO_UPDATE', True),
@@ -148,6 +168,27 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
 
     app.register_blueprint(errors_bp)
     app.register_blueprint(main_bp)
+
+    # Pre-compute short content hashes for static assets to bust browser caches automatically
+    asset_hashes: dict[str, str] = {}
+
+    def asset_url(filename: str) -> str:
+        digest = asset_hashes.get(filename)
+        if digest is None:
+            full_path = os.path.join(app.static_folder, filename)
+            try:
+                with open(full_path, 'rb') as f:
+                    digest = hashlib.sha256(f.read()).hexdigest()[:8]
+            except OSError:
+                digest = '0'
+            if not app.debug:
+                asset_hashes[filename] = digest
+        return url_for('static', filename=filename, v=digest)
+
+    @app.context_processor
+    def inject_template_helpers():
+        lang = get_locale()
+        return {'lang': lang, 't': get_translations(lang), 'asset_url': asset_url}
 
     # Security headers on all responses
     @app.after_request
@@ -172,6 +213,16 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     # Ensure database schema exists on startup (idempotent, never wipes existing data)
     with app.app_context():
         db_module.init_db(reset=False)
+
+    # Start deterministic periodic SQLite cleanup & optimization scheduler
+    db_maintenance = db_module.DatabaseMaintenanceManager(
+        db_uri=app.config['DATABASE_URI'],
+        enabled=app.config.get('DB_CLEANUP_ENABLED', True),
+        interval_minutes=app.config.get('DB_CLEANUP_INTERVAL_MINUTES', 30),
+        batch_size=app.config.get('DB_CLEANUP_BATCH_SIZE', 500),
+    )
+    app.extensions['db_maintenance'] = db_maintenance
+    db_maintenance.start()
 
     # Register error testing route only in debug or testing environments
     if app.debug or app.testing:

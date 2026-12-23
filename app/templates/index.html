@@ -1,32 +1,32 @@
 {% extends "base.html" %}
 
-{% block title %}URL Shortener{% endblock %}
+{% block title %}{{ t.app_title }}{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
     <div class="text-center mb-4">
-        <h1 class="h3 app-title mb-1">URL Shortener</h1>
-        <p class="app-subtitle mb-0">Fast, temporary links with built-in protection</p>
+        <h1 class="h3 app-title mb-1">{{ t.app_title }}</h1>
+        <p class="app-subtitle mb-0">{{ t.app_subtitle }}</p>
     </div>
 
     <form id="shorten-form" novalidate>
         <div class="form-floating mb-3">
             <input type="url" class="form-control" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" autofocus required>
-            <label for="long_url">Paste a long URL</label>
+            <label for="long_url">{{ t.label_url }}</label>
         </div>
 
         <div class="form-floating mb-3">
             <select class="form-select" id="duration" name="duration">
-                <option value="24h" selected>24 hours</option>
-                <option value="48h">48 hours</option>
-                <option value="1w">1 week</option>
+                <option value="24h" selected>{{ t.opt_24h }}</option>
+                <option value="48h">{{ t.opt_48h }}</option>
+                <option value="1w">{{ t.opt_1w }}</option>
             </select>
-            <label for="duration">Lifetime</label>
+            <label for="duration">{{ t.label_duration }}</label>
         </div>
 
         <div class="text-center mb-3">
             <button class="btn btn-link btn-toggle-section" type="button" data-bs-toggle="collapse" data-bs-target="#advanced-options" aria-expanded="false" aria-controls="advanced-options">
-                <span>Advanced options</span>
+                <span>{{ t.btn_advanced }}</span>
                 <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
                     <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708"/>
                 </svg>
@@ -34,20 +34,27 @@
         </div>
 
         <div class="collapse" id="advanced-options">
+            {% if config.CUSTOM_SLUG_ENABLED %}
+            <div class="form-floating mb-3">
+                <input type="text" class="form-control" id="custom_slug" name="custom_slug" placeholder="my-event" minlength="{{ config.CUSTOM_SLUG_MIN_LENGTH }}" maxlength="{{ config.CUSTOM_SLUG_MAX_LENGTH }}" autocomplete="off" spellcheck="false">
+                <label for="custom_slug">{{ t.label_custom_slug }}</label>
+                <div class="form-text small">{{ t.hint_custom_slug }} ({{ config.CUSTOM_SLUG_MIN_LENGTH }}-{{ config.CUSTOM_SLUG_MAX_LENGTH }})</div>
+            </div>
+            {% endif %}
             <div class="form-floating mb-3">
                 <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1" max="1000000000" step="1">
-                <label for="uses_limit">Usage limit (optional)</label>
+                <label for="uses_limit">{{ t.label_uses_limit }}</label>
             </div>
             <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" role="switch" id="long_url_option" name="long_url_option">
                 <label class="form-check-label small" for="long_url_option">
-                    Generate a very long URL
+                    {{ t.label_long_url_opt }}
                 </label>
             </div>
         </div>
 
         <div class="d-grid">
-            <button type="submit" class="btn btn-primary btn-lg">Shorten URL</button>
+            <button type="submit" class="btn btn-primary btn-lg">{{ t.btn_shorten }}</button>
         </div>
     </form>
 
@@ -55,7 +62,7 @@
 
     <div class="text-center mt-3">
         <button class="btn btn-soft btn-sm px-3" type="button" data-bs-toggle="collapse" data-bs-target="#history-collapse" aria-expanded="false" aria-controls="history-collapse" id="history-btn" disabled>
-            Recent links
+            {{ t.btn_recent_links }}
         </button>
     </div>
 
@@ -65,11 +72,11 @@
 
     <footer class="app-footer">
         {% if config.ENABLE_APIDOCS %}
-        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="app-footer-link">API Docs</a>
+        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="app-footer-link">{{ t.footer_api_docs }}</a>
         <span aria-hidden="true">&middot;</span>
         {% endif %}
         <button type="button" class="app-footer-link" data-bs-toggle="modal" data-bs-target="#lists-modal" id="lists-modal-btn">
-            Protection lists
+            {{ t.footer_protection_lists }}
         </button>
     </footer>
 {% endblock %}
@@ -79,17 +86,20 @@
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h2 class="modal-title h5 app-title" id="lists-modal-label">Anti-Abuse Protection Lists</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h2 class="modal-title h5 app-title" id="lists-modal-label">{{ t.modal_lists_title }}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t.btn_close }}"></button>
                 </div>
                 <div class="modal-body" id="lists-modal-body">
-                    <p class="text-muted text-center my-3">Loading protection status...</p>
+                    <p class="text-muted text-center my-3">{{ t.modal_lists_loading }}</p>
                 </div>
             </div>
         </div>
     </div>
+    {% include 'partials/qr_modal.html' %}
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+<script src="{{ asset_url('vendor/qrcode.min.js') }}" defer></script>
+<script src="{{ asset_url('qr.js') }}" defer></script>
+<script src="{{ asset_url('app.js') }}" defer></script>
 {% endblock %}
