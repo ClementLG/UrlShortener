@@ -25,6 +25,8 @@ def _assert_safe_remote_https_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme.lower() != 'https':
         raise ValueError(f'Non-HTTPS scheme rejected: {parsed.scheme}')
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError('Embedded credentials in list URL are not allowed')
     host = parsed.hostname
     if not host:
         raise ValueError('Missing hostname')
@@ -368,7 +370,7 @@ class ExternalListManager:
             for src in src_list:
                 key = (category, src)
                 sid = _source_id(src)
-                saved = persisted_meta.get(sid, {})
+                saved = persisted_meta.get(f'{category}:{sid}') or persisted_meta.get(sid, {})
 
                 if self._is_remote(src):
                     cached = self._read_cache(src)
@@ -657,7 +659,7 @@ class ExternalListManager:
             return
         with self._lock:
             payload = {
-                _source_id(src): dict(self._source_meta[(cat, src)])
+                f'{cat}:{_source_id(src)}': dict(self._source_meta[(cat, src)])
                 for cat, src_list in self.sources.items()
                 for src in src_list
             }

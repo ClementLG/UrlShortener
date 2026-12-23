@@ -367,10 +367,9 @@ def evaluate_url_abuse(url: str, config: dict, list_manager=None) -> AbuseVerdic
         score += 20
         reasons.append('deep_subdomains')
 
-    # 3f. Excessive hyphens in hostname (checked on decoded host so Punycode 'xn--' isn't double-counted)
-    raw_labels = [lbl for lbl in raw_host.split('.') if lbl]
-    raw_body = '.'.join(raw_labels[:-1]) if len(raw_labels) > 1 else raw_host
-    if raw_body.count('-') >= 3 and not is_sensitive_official:
+    # 3f. Excessive hyphens in hostname (checked on decoded labels so Punycode 'xn--' isn't double-counted)
+    decoded_body = '.'.join(decoded_labels) if decoded_labels else host_without_tld
+    if decoded_body.count('-') >= 3 and not is_sensitive_official:
         score += 15
         reasons.append('excessive_hyphens')
 

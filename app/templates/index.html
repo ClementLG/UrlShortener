@@ -10,16 +10,23 @@
     </div>
 
     <form id="shorten-form" novalidate>
-        <div class="form-floating mb-3">
-            <input type="url" class="form-control" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" autofocus required>
-            <label for="long_url">{{ t.label_url }}</label>
+        <div class="url-input-wrap mb-3">
+            <div class="form-floating">
+                <input type="url" class="form-control url-input-with-btn" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" autofocus required>
+                <label for="long_url">{{ t.label_url }}</label>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm paste-inline-btn" id="paste-url-btn" title="{{ t.btn_paste }}" aria-label="{{ t.btn_paste }}">
+                {{ t.btn_paste }}
+            </button>
         </div>
 
         <div class="form-floating mb-3">
             <select class="form-select" id="duration" name="duration">
+                <option value="1h">{{ t.opt_1h }}</option>
                 <option value="24h" selected>{{ t.opt_24h }}</option>
                 <option value="48h">{{ t.opt_48h }}</option>
                 <option value="1w">{{ t.opt_1w }}</option>
+                <option value="30d">{{ t.opt_30d }}</option>
             </select>
             <label for="duration">{{ t.label_duration }}</label>
         </div>
@@ -42,8 +49,24 @@
             </div>
             {% endif %}
             <div class="form-floating mb-3">
+                <input type="password" class="form-control" id="password" name="password" placeholder="Optional password" maxlength="128" autocomplete="new-password">
+                <label for="password">{{ t.label_password }}</label>
+            </div>
+            <div class="form-floating mb-3">
                 <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1" max="1000000000" step="1">
                 <label for="uses_limit">{{ t.label_uses_limit }}</label>
+            </div>
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="burn_after_read" name="burn_after_read">
+                <label class="form-check-label small" for="burn_after_read">
+                    {{ t.label_burn_after_read }}
+                </label>
+            </div>
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="strip_tracking" name="strip_tracking" checked>
+                <label class="form-check-label small" for="strip_tracking">
+                    {{ t.label_strip_tracking }}
+                </label>
             </div>
             <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" role="switch" id="long_url_option" name="long_url_option">
@@ -68,6 +91,11 @@
 
     <div class="collapse mt-3" id="history-collapse">
         <div class="history-panel" id="history"></div>
+    </div>
+
+    <div class="kbd-legend d-none d-sm-flex" aria-label="Keyboard shortcuts">
+        <span><kbd id="kbd-paste-mod">Ctrl</kbd><span class="kbd-sep">+</span><kbd>V</kbd> {{ t.kbd_hint_paste }}</span>
+        <span><kbd>{{ t.kbd_key_enter }}</kbd> {{ t.kbd_hint_submit }}</span>
     </div>
 
     <footer class="app-footer">

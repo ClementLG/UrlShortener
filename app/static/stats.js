@@ -16,8 +16,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const copyBtn = document.getElementById('copy-short-url');
     const shortLink = document.getElementById('short-url-link');
     if (copyBtn && shortLink) {
+        copyBtn.dataset.origText = copyBtn.textContent;
         copyBtn.addEventListener('click', async () => {
-            const originalText = copyBtn.textContent;
+            const originalText = copyBtn.dataset.origText;
+            clearTimeout(copyBtn._resetTimer);
             try {
                 if (navigator.clipboard && window.isSecureContext) {
                     await navigator.clipboard.writeText(shortLink.href);
@@ -36,11 +38,23 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch {
                 copyBtn.textContent = failedLabel;
             }
-            setTimeout(() => {
+            copyBtn._resetTimer = setTimeout(() => {
                 copyBtn.textContent = originalText;
                 copyBtn.classList.remove('btn-success');
                 copyBtn.classList.add('btn-soft');
             }, 1500);
+        });
+    }
+
+    const shareBtn = document.getElementById('share-short-url');
+    if (shareBtn && shortLink && typeof navigator.share === 'function') {
+        shareBtn.classList.remove('d-none');
+        shareBtn.addEventListener('click', async () => {
+            try {
+                await navigator.share({ title: document.title, url: shortLink.href });
+            } catch {
+                // Ignore user cancel
+            }
         });
     }
 

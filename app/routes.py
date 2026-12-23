@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 import random
@@ -15,18 +16,21 @@ from flask import (
     request,
     send_from_directory,
 )
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .abuse import check_redirect_time_abuse, evaluate_url_abuse
 from .config import DEFAULT_BANNED_SLUG_WORDS
 from .db import cleanup_expired_urls, get_db
 from .extensions import limiter
-from .i18n import SUPPORTED_LANGS
+from .i18n import SUPPORTED_LANGS, get_locale
 from .utils import (
     ALLOWED_DURATIONS,
     calculate_expiration_date,
     format_utc_db,
     format_utc_iso,
+    generate_delete_token,
     generate_short_code,
+    hash_delete_token,
     is_preview_bot,
     is_valid_short_code,
     is_valid_url,
@@ -34,11 +38,13 @@ from .utils import (
     parse_utc_datetime,
     redact_url_for_log,
     sanitize_for_log,
+    strip_tracking_params,
     utc_now,
     validate_custom_slug,
 )
 
 MAX_USES_LIMIT = 1_000_000_000
+MAX_PASSWORD_LENGTH = 128
 
 main_bp = Blueprint('main', __name__)
 logger = logging.getLogger(__name__)
@@ -114,6 +120,21 @@ def _build_openapi_spec(server_url: str) -> dict:
                                             'nullable': True,
                                             'description': 'Optional custom alias (letters, numbers, hyphens, underscores).',
                                         },
+                                        'password': {
+                                            'type': 'string',
+                                            'nullable': True,
+                                            'description': 'Optional password required before redirecting.',
+                                        },
+                                        'burn_after_read': {
+                                            'type': 'boolean',
+                                            'default': False,
+                                            'description': 'Delete link immediately after a single visit (forces uses_limit=1).',
+                                        },
+                                        'strip_tracking': {
+                                            'type': 'boolean',
+                                            'default': False,
+                                            'description': 'Strip common marketing tracking parameters (utm_*, fbclid, gclid, etc.).',
+                                        },
                                     },
                                 }
                             }
@@ -133,12 +154,16 @@ def _build_openapi_spec(server_url: str) -> dict:
                                             'expires_at': {'type': 'string', 'format': 'date-time'},
                                             'uses_limit': {'type': 'integer', 'nullable': True},
                                             'warning_page': {'type': 'boolean'},
+                                            'burn_after_read': {'type': 'boolean'},
+                                            'password_protected': {'type': 'boolean'},
+                                            'delete_token': {'type': 'string'},
                                         },
                                     }
                                 }
                             },
                         },
                         '400': {'description': 'Invalid request payload or URL.'},
+                        '409': {'description': 'Custom alias already in use.'},
                         '413': {'description': 'Request payload too large.'},
                         '429': {'description': 'Rate limit exceeded.'},
                         '503': {'description': 'Service capacity limit reached.'},
@@ -160,11 +185,33 @@ def _build_openapi_spec(server_url: str) -> dict:
                         '200': {'description': 'Link statistics.'},
                         '404': {'description': 'Short URL not found or expired.'},
                     },
-                }
+                },
+                'delete': {
+                    'summary': 'Revoke a short URL immediately using its creator delete_token',
+                    'parameters': [
+                        {
+                            'name': 'short_code',
+                            'in': 'path',
+                            'required': True,
+                            'schema': {'type': 'string'},
+                        },
+                        {
+                            'name': 'X-Delete-Token',
+                            'in': 'header',
+                            'required': True,
+                            'schema': {'type': 'string'},
+                        },
+                    ],
+                    'responses': {
+                        '200': {'description': 'Short URL revoked.'},
+                        '403': {'description': 'Missing or invalid delete token.'},
+                        '404': {'description': 'Short URL not found.'},
+                    },
+                },
             },
             '/{short_code}': {
                 'get': {
-                    'summary': 'Redirect to the original URL',
+                    'summary': 'Redirect to the original URL (or render password prompt if protected)',
                     'parameters': [
                         {
                             'name': 'short_code',
@@ -174,10 +221,28 @@ def _build_openapi_spec(server_url: str) -> dict:
                         }
                     ],
                     'responses': {
+                        '200': {'description': 'Password prompt or destination preview page.'},
                         '302': {'description': 'Redirect to the target URL.'},
                         '404': {'description': 'Short URL not found, expired, or depleted.'},
                     },
-                }
+                },
+                'post': {
+                    'summary': 'Unlock a password-protected short URL',
+                    'parameters': [
+                        {
+                            'name': 'short_code',
+                            'in': 'path',
+                            'required': True,
+                            'schema': {'type': 'string'},
+                        }
+                    ],
+                    'responses': {
+                        '302': {'description': 'Password accepted; redirect to the target URL.'},
+                        '403': {'description': 'Incorrect password.'},
+                        '404': {'description': 'Short URL not found, expired, or depleted.'},
+                        '405': {'description': 'Link is not password-protected.'},
+                    },
+                },
             },
             '/api/lists': {
                 'get': {
@@ -218,7 +283,13 @@ def set_language(lang_code):
         parsed_ref = urlparse(referrer)
         ref_host = (parsed_ref.hostname or '').rstrip('.').lower()
         req_host = (urlparse(request.host_url).hostname or '').rstrip('.').lower()
-        if ref_host == req_host and parsed_ref.path.startswith('/') and not parsed_ref.path.startswith('//'):
+        if (
+            ref_host == req_host
+            and parsed_ref.path.startswith('/')
+            and not parsed_ref.path.startswith('//')
+            and '\\' not in parsed_ref.path
+            and not any(ord(ch) < 32 or ord(ch) == 127 for ch in parsed_ref.path)
+        ):
             next_path = parsed_ref.path
 
     resp = redirect(next_path, code=302)
@@ -285,7 +356,7 @@ def get_protection_lists_status():
     status = manager.get_status() if manager is not None else {
         'auto_update': False,
         'refresh_hours': 0,
-        'totals': {'sensitive': 0, 'block': 0, 'allow': 0},
+        'totals': {'sensitive': 0, 'block': 0, 'allow': 0, 'banned_words': 0},
         'lists': [],
     }
     return jsonify({
@@ -337,6 +408,25 @@ def create_short_url():
     if not isinstance(long_url_option, bool):
         abort(400, description="The 'long_url_option' must be a boolean.")
 
+    burn_after_read = data.get('burn_after_read', False)
+    if not isinstance(burn_after_read, bool):
+        abort(400, description="The 'burn_after_read' must be a boolean.")
+    if burn_after_read:
+        uses_limit = 1
+
+    strip_tracking = data.get('strip_tracking', False)
+    if not isinstance(strip_tracking, bool):
+        abort(400, description="The 'strip_tracking' must be a boolean.")
+
+    raw_password = data.get('password')
+    password_hash = None
+    if raw_password is not None and raw_password != '':
+        if not isinstance(raw_password, str):
+            abort(400, description="The 'password' must be a string.")
+        if len(raw_password) > MAX_PASSWORD_LENGTH:
+            abort(400, description=f"The 'password' cannot exceed {MAX_PASSWORD_LENGTH} characters.")
+        password_hash = generate_password_hash(raw_password, method='scrypt')
+
     custom_slug = data.get('custom_slug')
     if custom_slug is not None and custom_slug != '':
         if not current_app.config.get('CUSTOM_SLUG_ENABLED', True):
@@ -370,6 +460,8 @@ def create_short_url():
         custom_slug = None
 
     long_url = normalize_url(raw_url)
+    if strip_tracking:
+        long_url = strip_tracking_params(long_url)
     if not is_valid_url(long_url, max_length=current_app.config['MAX_URL_LENGTH']):
         logger.warning(
             'Invalid URL creation attempt - IP: %s - URL: %s',
@@ -437,6 +529,9 @@ def create_short_url():
         else current_app.config['SHORT_CODE_LENGTH']
     )
 
+    delete_token, delete_token_hash = generate_delete_token()
+    burn_flag = 1 if burn_after_read else 0
+
     short_code = None
     if custom_slug is not None:
         # Allow reclaiming a custom slug if the previous owner has already expired
@@ -453,9 +548,20 @@ def create_short_url():
 
         try:
             db.execute(
-                'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit, warn_redirect) '
-                'VALUES (?, ?, ?, ?, ?)',
-                (custom_slug, long_url, expiration_db, uses_limit, warn_redirect),
+                'INSERT INTO urls '
+                '(short_code, long_url, expiration_date, uses_limit, warn_redirect, '
+                ' burn_after_read, password_hash, delete_token_hash) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                (
+                    custom_slug,
+                    long_url,
+                    expiration_db,
+                    uses_limit,
+                    warn_redirect,
+                    burn_flag,
+                    password_hash,
+                    delete_token_hash,
+                ),
             )
             db.commit()
             short_code = custom_slug
@@ -466,9 +572,20 @@ def create_short_url():
             candidate = generate_short_code(length=code_length)
             try:
                 db.execute(
-                    'INSERT INTO urls (short_code, long_url, expiration_date, uses_limit, warn_redirect) '
-                    'VALUES (?, ?, ?, ?, ?)',
-                    (candidate, long_url, expiration_db, uses_limit, warn_redirect),
+                    'INSERT INTO urls '
+                    '(short_code, long_url, expiration_date, uses_limit, warn_redirect, '
+                    ' burn_after_read, password_hash, delete_token_hash) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    (
+                        candidate,
+                        long_url,
+                        expiration_db,
+                        uses_limit,
+                        warn_redirect,
+                        burn_flag,
+                        password_hash,
+                        delete_token_hash,
+                    ),
                 )
                 db.commit()
                 short_code = candidate
@@ -482,13 +599,15 @@ def create_short_url():
 
     short_url = base_url + short_code
     logger.info(
-        'URL created - IP: %s - Code: %s - Target: %s - Expires: %s - Limit: %s - Warn: %s',
+        'URL created - IP: %s - Code: %s - Target: %s - Expires: %s - Limit: %s - Warn: %s - Burn: %s - Protected: %s',
         request.remote_addr,
         _short_code_for_log(short_code),
         redact_url_for_log(long_url),
         expiration_db,
         uses_limit or 'None',
         bool(warn_redirect),
+        bool(burn_after_read),
+        bool(password_hash),
     )
     return jsonify({
         'short_url': short_url,
@@ -497,6 +616,9 @@ def create_short_url():
         'expires_at': format_utc_iso(expiration_dt),
         'uses_limit': uses_limit,
         'warning_page': bool(warn_redirect),
+        'burn_after_read': bool(burn_after_read),
+        'password_protected': bool(password_hash),
+        'delete_token': delete_token,
     }), 201
 
 
@@ -515,7 +637,9 @@ def _fetch_active_or_purge(short_code: str):
 
     db = get_db()
     row = db.execute(
-        'SELECT long_url, expiration_date, clicks, uses_limit, warn_redirect FROM urls WHERE short_code = ?',
+        'SELECT long_url, expiration_date, clicks, uses_limit, warn_redirect, '
+        '       burn_after_read, password_hash, delete_token_hash '
+        'FROM urls WHERE short_code = ?',
         (short_code,),
     ).fetchone()
     if row is None:
@@ -549,6 +673,58 @@ def _fetch_active_or_purge(short_code: str):
     return row, expiration_dt, live_action
 
 
+def _extract_delete_token() -> str:
+    """Extract creator revocation token from header or JSON body."""
+    header_token = (request.headers.get('X-Delete-Token') or '').strip()
+    if header_token:
+        return header_token
+    auth = (request.headers.get('Authorization') or '').strip()
+    if auth.lower().startswith('bearer '):
+        return auth[7:].strip()
+    body = request.get_json(silent=True)
+    if isinstance(body, dict) and isinstance(body.get('delete_token'), str):
+        return body['delete_token'].strip()
+    return ''
+
+
+@main_bp.route('/api/urls/<short_code>', methods=['DELETE'])
+@limiter.limit(_api_limit)
+def revoke_short_url(short_code):
+    """Immediately revoke/delete a short URL using the creator's delete_token."""
+    if not is_valid_short_code(short_code, max_length=_max_short_code_length()):
+        abort(404, description='Short URL not found.')
+
+    provided = _extract_delete_token()
+    if not provided or len(provided) > 128:
+        return jsonify(error='Missing or invalid delete token.'), 403
+
+    db = get_db()
+    row = db.execute(
+        'SELECT delete_token_hash FROM urls WHERE short_code = ?',
+        (short_code,),
+    ).fetchone()
+    if row is None:
+        abort(404, description='Short URL not found.')
+
+    stored_hash = row['delete_token_hash']
+    if not stored_hash or not hmac.compare_digest(hash_delete_token(provided), stored_hash):
+        logger.warning(
+            'Invalid revocation token attempt - IP: %s - Code: %s',
+            request.remote_addr,
+            _short_code_for_log(short_code),
+        )
+        return jsonify(error='Invalid delete token.'), 403
+
+    db.execute('DELETE FROM urls WHERE short_code = ?', (short_code,))
+    db.commit()
+    logger.info(
+        'Short URL revoked by creator - IP: %s - Code: %s',
+        request.remote_addr,
+        _short_code_for_log(short_code),
+    )
+    return jsonify(deleted=True, short_code=short_code), 200
+
+
 @main_bp.route('/api/urls/<short_code>', methods=['GET'])
 @limiter.limit(_redirect_limit)
 def get_url_stats_api(short_code):
@@ -564,17 +740,21 @@ def get_url_stats_api(short_code):
     uses_limit = row['uses_limit']
     clicks = row['clicks']
     is_depleted = uses_limit is not None and clicks >= uses_limit
+    password_protected = bool(row['password_hash'])
 
     resp = jsonify({
         'short_code': short_code,
         'short_url': _public_base_url() + short_code,
-        'long_url': row['long_url'],
+        # Never expose destination URL on public stats when password-protected
+        'long_url': None if password_protected else row['long_url'],
         'clicks': clicks,
         'uses_limit': uses_limit,
         'remaining_uses': max(uses_limit - clicks, 0) if uses_limit is not None else None,
         'expires_at': format_utc_iso(expiration_dt),
         'active': not is_depleted,
         'warning_page': bool(row['warn_redirect']) or status == 'warn',
+        'burn_after_read': bool(row['burn_after_read']),
+        'password_protected': password_protected,
     })
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return resp, 200
@@ -595,27 +775,30 @@ def url_stats(short_code):
     uses_limit = row['uses_limit']
     clicks = row['clicks']
     is_depleted = uses_limit is not None and clicks >= uses_limit
+    password_protected = bool(row['password_hash'])
 
     url_data = {
         'short_code': short_code,
         'short_url': _public_base_url() + short_code,
-        'long_url': row['long_url'],
+        'long_url': None if password_protected else row['long_url'],
         'expiration_display': expiration_dt.strftime('%Y-%m-%d %H:%M UTC'),
         'expiration_iso': format_utc_iso(expiration_dt),
         'clicks': clicks,
         'uses_limit': uses_limit,
         'remaining_uses': max(uses_limit - clicks, 0) if uses_limit is not None else 'Unlimited',
         'is_depleted': is_depleted,
+        'burn_after_read': bool(row['burn_after_read']),
+        'password_protected': password_protected,
     }
     resp = Response(render_template('stats.html', url_data=url_data))
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return resp
 
 
-@main_bp.route('/<short_code>', methods=['GET'])
+@main_bp.route('/<short_code>', methods=['GET', 'POST'])
 @limiter.limit(_redirect_limit)
 def redirect_to_long_url(short_code):
-    """Redirect a short code to its corresponding long URL."""
+    """Redirect a short code (or unlock password-protected link) to its target URL."""
     row, _, status = _fetch_active_or_purge(short_code)
     if status == 'expired':
         logger.warning(
@@ -633,8 +816,10 @@ def redirect_to_long_url(short_code):
 
     target_url = row['long_url']
     parsed_target = urlparse(target_url)
+    password_hash = row['password_hash']
+    is_burn = bool(row['burn_after_read'])
 
-    # Check if already depleted before serving HEAD / preview bots
+    # Check if already depleted before serving HEAD / preview bots / password prompt
     if row['uses_limit'] is not None and row['clicks'] >= row['uses_limit']:
         logger.warning(
             'Attempted access to depleted short URL - IP: %s - Code: %s',
@@ -645,14 +830,15 @@ def redirect_to_long_url(short_code):
 
     # Protect uses_limit and click counters from HEAD probes and messaging link-preview bots
     if request.method == 'HEAD':
-        resp = Response('', status=200 if (row['warn_redirect'] or status == 'warn') else 302)
-        if not (row['warn_redirect'] or status == 'warn'):
+        needs_interstitial = bool(row['warn_redirect'] or status == 'warn' or password_hash)
+        resp = Response('', status=200 if needs_interstitial else 302)
+        if not needs_interstitial:
             resp.headers['Location'] = target_url
         resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
         resp.headers['Cache-Control'] = 'no-store'
         return resp
 
-    if current_app.config.get('IGNORE_PREVIEW_BOTS', True) and is_preview_bot(
+    if request.method == 'GET' and current_app.config.get('IGNORE_PREVIEW_BOTS', True) and is_preview_bot(
         request.headers.get('User-Agent')
     ):
         logger.info(
@@ -671,29 +857,91 @@ def redirect_to_long_url(short_code):
         resp.headers['Cache-Control'] = 'no-store'
         return resp
 
-    db = get_db()
-    # Atomically enforce uses_limit and increment click count
-    cur = db.execute(
-        'UPDATE urls SET clicks = clicks + 1 '
-        'WHERE short_code = ? AND (uses_limit IS NULL OR clicks < uses_limit)',
-        (short_code,),
-    )
-    db.commit()
+    # Handle password-protected links
+    if password_hash:
+        from . import PASSWORD_PROMPT_CSP
 
-    if cur.rowcount == 0:
-        logger.warning(
-            'Attempted access to depleted short URL - IP: %s - Code: %s',
-            request.remote_addr,
-            _short_code_for_log(short_code),
+        def _render_password_prompt(error_message=None, status_code=200):
+            resp = Response(
+                render_template(
+                    'password_prompt.html',
+                    short_code=short_code,
+                    error_message=error_message,
+                ),
+                status=status_code,
+            )
+            resp.headers['Content-Security-Policy'] = PASSWORD_PROMPT_CSP
+            resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
+
+        if request.method == 'GET':
+            return _render_password_prompt()
+
+        # Block cross-site form POSTs (CSRF) when browsers send an Origin header
+        origin_header = (request.headers.get('Origin') or '').strip()
+        if origin_header:
+            origin_host = (urlparse(origin_header).hostname or '').rstrip('.').lower()
+            allowed_hosts = {
+                (urlparse(u).hostname or '').rstrip('.').lower()
+                for u in (_public_base_url(), request.host_url)
+                if u
+            }
+            if not origin_host or origin_host not in allowed_hosts:
+                logger.warning(
+                    'Blocked cross-origin password unlock attempt - IP: %s - Origin: %s',
+                    request.remote_addr,
+                    sanitize_for_log(origin_header),
+                )
+                err_msg = 'Requête cross-origin refusée.' if get_locale() == 'fr' else 'Cross-origin request rejected.'
+                return _render_password_prompt(error_message=err_msg, status_code=403)
+
+        submitted_pw = (request.form.get('password') or '')
+        if (
+            not submitted_pw
+            or len(submitted_pw) > MAX_PASSWORD_LENGTH
+            or not check_password_hash(password_hash, submitted_pw)
+        ):
+            logger.warning(
+                'Failed password attempt - IP: %s - Code: %s',
+                request.remote_addr,
+                _short_code_for_log(short_code),
+            )
+            err_msg = 'Mot de passe incorrect.' if get_locale() == 'fr' else 'Incorrect password.'
+            return _render_password_prompt(error_message=err_msg, status_code=403)
+    elif request.method == 'POST':
+        abort(405)
+
+    db = get_db()
+    if is_burn:
+        # Atomically burn (delete) the link immediately on single consumption
+        cur = db.execute('DELETE FROM urls WHERE short_code = ?', (short_code,))
+        db.commit()
+        if cur.rowcount == 0:
+            abort(404, description='This link has already been used.')
+    else:
+        # Atomically enforce uses_limit and increment click count
+        cur = db.execute(
+            'UPDATE urls SET clicks = clicks + 1 '
+            'WHERE short_code = ? AND (uses_limit IS NULL OR clicks < uses_limit)',
+            (short_code,),
         )
-        abort(404, description='This link has reached its usage limit.')
+        db.commit()
+        if cur.rowcount == 0:
+            logger.warning(
+                'Attempted access to depleted short URL - IP: %s - Code: %s',
+                request.remote_addr,
+                _short_code_for_log(short_code),
+            )
+            abort(404, description='This link has reached its usage limit.')
 
     if row['warn_redirect'] or status == 'warn':
         logger.info(
-            'Serving preview warning - IP: %s - Code: %s -> %s',
+            'Serving preview warning - IP: %s - Code: %s -> %s (burned=%s)',
             request.remote_addr,
             _short_code_for_log(short_code),
             redact_url_for_log(target_url),
+            is_burn,
         )
         target_host = parsed_target.netloc
         target_host_ascii = ''
@@ -718,12 +966,14 @@ def redirect_to_long_url(short_code):
         return resp
 
     logger.info(
-        'Redirecting - IP: %s - Code: %s -> %s',
+        'Redirecting - IP: %s - Code: %s -> %s (burned=%s)',
         request.remote_addr,
         _short_code_for_log(short_code),
         redact_url_for_log(target_url),
+        is_burn,
     )
     resp = redirect(target_url, code=302)
+    resp.headers['Referrer-Policy'] = 'no-referrer'
     resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
     resp.headers['Cache-Control'] = 'no-store'
     return resp

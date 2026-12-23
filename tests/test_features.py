@@ -7,7 +7,7 @@ from unittest.mock import patch
 from app import create_app
 from app.db import DatabaseMaintenanceManager, get_db
 from app.lists_loader import ExternalListManager, parse_word_list, source_display_name
-from app.utils import format_utc_db, is_preview_bot, utc_now
+from app.utils import format_utc_db, is_preview_bot, strip_tracking_params, utc_now
 
 
 class NewFeaturesTests(unittest.TestCase):
@@ -353,6 +353,211 @@ class NewFeaturesTests(unittest.TestCase):
                 },
             )
             self.assertEqual(len(app_disabled.extensions['abuse_lists'].sources['banned_words']), 0)
+
+    def test_password_protection_and_stats_masking(self):
+        res = self.client.post('/api/urls', json={
+            'long_url': 'https://example.com/private-doc',
+            'password': 'mySecret!42',
+            'duration': '1h',
+        })
+        self.assertEqual(res.status_code, 201)
+        payload = res.get_json()
+        self.assertTrue(payload['password_protected'])
+        code = payload['short_code']
+
+        # Public stats API & HTML MUST NOT leak destination URL
+        stats_api = self.client.get(f'/api/urls/{code}').get_json()
+        self.assertTrue(stats_api['password_protected'])
+        self.assertIsNone(stats_api['long_url'])
+
+        stats_html = self.client.get(f'/stats/{code}')
+        self.assertEqual(stats_html.status_code, 200)
+        self.assertNotIn(b'private-doc', stats_html.data)
+        self.assertIn(b'id="share-short-url"', stats_html.data)
+
+        # HEAD returns 200 without Location header
+        head = self.client.head(f'/{code}')
+        self.assertEqual(head.status_code, 200)
+        self.assertNotIn('Location', head.headers)
+
+        # GET serves password prompt without leaking destination and allows http(s) form redirect in CSP
+        prompt = self.client.get(f'/{code}')
+        self.assertEqual(prompt.status_code, 200)
+        self.assertNotIn(b'private-doc', prompt.data)
+        self.assertIn(b'unlock-password', prompt.data)
+        self.assertIn("form-action 'self' https: http:", prompt.headers.get('Content-Security-Policy', ''))
+
+        # Wrong password returns 403, keeps redirect-compatible CSP, and does not count clicks
+        wrong = self.client.post(f'/{code}', data={'password': 'wrong'})
+        self.assertEqual(wrong.status_code, 403)
+        self.assertIn("form-action 'self' https: http:", wrong.headers.get('Content-Security-Policy', ''))
+        self.assertEqual(self.client.get(f'/api/urls/{code}').get_json()['clicks'], 0)
+
+        # Correct password unlocks and redirects 302
+        ok = self.client.post(f'/{code}', data={'password': 'mySecret!42'})
+        self.assertEqual(ok.status_code, 302)
+        self.assertEqual(ok.headers['Location'], 'https://example.com/private-doc')
+        self.assertEqual(self.client.get(f'/api/urls/{code}').get_json()['clicks'], 1)
+
+        # Password over 128 chars rejected
+        too_long = self.client.post('/api/urls', json={
+            'long_url': 'https://example.com/x',
+            'password': 'a' * 200,
+        })
+        self.assertEqual(too_long.status_code, 400)
+
+    def test_burn_after_read_with_bot_and_password_safety(self):
+        # 1. Plain burn-after-read link
+        res = self.client.post('/api/urls', json={
+            'long_url': 'https://example.com/burn-secret',
+            'burn_after_read': True,
+            'duration': '30d',
+        })
+        self.assertEqual(res.status_code, 201)
+        payload = res.get_json()
+        self.assertTrue(payload['burn_after_read'])
+        self.assertEqual(payload['uses_limit'], 1)
+        code = payload['short_code']
+
+        # HEAD & preview bots do NOT burn the link
+        self.assertEqual(self.client.head(f'/{code}').status_code, 302)
+        self.assertEqual(
+            self.client.get(f'/{code}', headers={'User-Agent': 'Slackbot-LinkExpanding 1.0'}).status_code,
+            200,
+        )
+
+        # Real visit redirects AND deletes the row from DB immediately
+        visit = self.client.get(f'/{code}', headers={'User-Agent': 'Mozilla/5.0 Chrome/130'})
+        self.assertEqual(visit.status_code, 302)
+        self.assertEqual(visit.headers['Location'], 'https://example.com/burn-secret')
+        self.assertEqual(self.client.get(f'/{code}').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/urls/{code}').status_code, 404)
+
+        # 2. Password + burn-after-read: wrong password does NOT burn; right password burns
+        res2 = self.client.post('/api/urls', json={
+            'long_url': 'https://example.com/pw-burn',
+            'password': 'open',
+            'burn_after_read': True,
+        })
+        code2 = res2.get_json()['short_code']
+        self.assertEqual(self.client.post(f'/{code2}', data={'password': 'nope'}).status_code, 403)
+        ok2 = self.client.post(f'/{code2}', data={'password': 'open'})
+        self.assertEqual(ok2.status_code, 302)
+        self.assertEqual(self.client.get(f'/{code2}').status_code, 404)
+
+    def test_creator_revocation_token(self):
+        res = self.client.post('/api/urls', json={'long_url': 'https://example.com/revokable'})
+        self.assertEqual(res.status_code, 201)
+        data = res.get_json()
+        code = data['short_code']
+        token = data['delete_token']
+        self.assertTrue(token)
+
+        # Missing or wrong token returns 403 and preserves link
+        self.assertEqual(self.client.delete(f'/api/urls/{code}').status_code, 403)
+        self.assertEqual(
+            self.client.delete(f'/api/urls/{code}', headers={'X-Delete-Token': 'wrong-token'}).status_code,
+            403,
+        )
+        self.assertEqual(self.client.get(f'/{code}').status_code, 302)
+
+        # Valid token deletes immediately
+        revoked = self.client.delete(f'/api/urls/{code}', headers={'X-Delete-Token': token})
+        self.assertEqual(revoked.status_code, 200)
+        self.assertTrue(revoked.get_json()['deleted'])
+        self.assertEqual(self.client.get(f'/{code}').status_code, 404)
+
+    def test_strip_tracking_params_and_extended_durations_ui(self):
+        dirty = 'https://example.com/watch?v=abc123&utm_source=x&utm_campaign=launch&fbclid=123&si=zzz#t=42'
+        self.assertEqual(strip_tracking_params(dirty), 'https://example.com/watch?v=abc123#t=42')
+
+        res = self.client.post('/api/urls', json={
+            'long_url': dirty,
+            'strip_tracking': True,
+            'duration': '1h',
+        })
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.get_json()['long_url'], 'https://example.com/watch?v=abc123#t=42')
+
+        # Home page includes Paste button, keyboard legend, extended durations (1h, 30d), password, burn, strip_tracking
+        home = self.client.get('/').data
+        for expected in (
+            b'paste-url-btn',
+            b'kbd-paste-mod',
+            b'value="1h"',
+            b'value="30d"',
+            b'id="password"',
+            b'id="burn_after_read"',
+            b'id="strip_tracking"',
+        ):
+            self.assertIn(expected, home)
+
+    def test_bugfix_regressions_inapp_ua_memory_db_lang_redirect_punycode_and_405(self):
+        # 1. In-app mobile/desktop browsers must NOT be treated as preview bots
+        for real_browser_ua in (
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Pinterest/iOS',
+            'Mozilla/5.0 (Linux; Android 14) Snapchat/12.80.0',
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Line/14.1.0',
+            'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/2.0',
+        ):
+            self.assertFalse(is_preview_bot(real_browser_ua), msg=f'False positive bot UA: {real_browser_ua}')
+        self.assertTrue(is_preview_bot('Pinterestbot/1.0'))
+        self.assertTrue(is_preview_bot('Snap URL Preview Service; bot; snapchat; https://developers.snap.com/robots'))
+
+        # 2. /lang/<lang> rejects backslash open-redirect Referer
+        sw = self.client.get('/lang/fr', headers={'Referer': 'http://localhost/\\evil.com'})
+        self.assertEqual(sw.status_code, 302)
+        self.assertEqual(sw.headers['Location'], '/')
+
+        # 3. Default TestingConfig (sqlite:///:memory:) persists across requests per app
+        mem_app = create_app('testing')
+        mem_client = mem_app.test_client()
+        created = mem_client.post('/api/urls', json={'long_url': 'https://example.com/in-mem'})
+        self.assertEqual(created.status_code, 201)
+        code = created.get_json()['short_code']
+        self.assertEqual(mem_client.get(f'/{code}').status_code, 302)
+
+        # 4. Punycode benign Latin IDN submitted directly does not trigger excessive_hyphens
+        from app.abuse import evaluate_url_abuse
+        verdict = evaluate_url_abuse('https://xn--mnchen-3ya.de/info', self.app.config)
+        self.assertNotIn('excessive_hyphens', verdict.reasons)
+        self.assertEqual(verdict.action, 'allow')
+
+        # 5. HTML 405 renders '405' instead of '400'
+        res_405 = mem_client.post(f'/{code}', headers={'Accept': 'text/html'})
+        self.assertEqual(res_405.status_code, 405)
+        self.assertIn(b'>405<', res_405.data)
+
+        # 6. 302 redirects emit Referrer-Policy: no-referrer
+        redir = mem_client.get(f'/{code}')
+        self.assertEqual(redir.status_code, 302)
+        self.assertEqual(redir.headers.get('Referrer-Policy'), 'no-referrer')
+
+        # 7. Cross-origin CSRF POST on password-protected burn link is blocked without burning
+        pw_res = mem_client.post('/api/urls', json={
+            'long_url': 'https://example.com/csrf-protected',
+            'password': 'secret',
+            'burn_after_read': True,
+        })
+        pw_code = pw_res.get_json()['short_code']
+        csrf_attempt = mem_client.post(
+            f'/{pw_code}',
+            data={'password': 'secret'},
+            headers={'Origin': 'https://evil.attacker.tld'},
+        )
+        self.assertEqual(csrf_attempt.status_code, 403)
+        # Oversized password rejected cleanly without burning
+        oversized = mem_client.post(f'/{pw_code}', data={'password': 'x' * 300})
+        self.assertEqual(oversized.status_code, 403)
+        # Legitimate same-origin unlock still succeeds and burns the link
+        legit = mem_client.post(
+            f'/{pw_code}',
+            data={'password': 'secret'},
+            headers={'Origin': 'http://localhost'},
+        )
+        self.assertEqual(legit.status_code, 302)
+        self.assertEqual(legit.headers.get('Referrer-Policy'), 'no-referrer')
+        self.assertEqual(mem_client.get(f'/{pw_code}').status_code, 404)
 
 
 if __name__ == '__main__':

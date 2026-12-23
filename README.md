@@ -4,9 +4,10 @@ A simple, fast, self-hosted URL shortener built with Python, Flask, and SQLite. 
 
 ## Features
 
-- **URL Shortening & Custom Aliases**: Shorten long URLs, optionally pick a custom alias (with configurable banned-words filtering), or generate intentionally very long URLs.
-- **1-Click QR Code**: Client-side SVG/PNG QR Code generation on the result card, history items, and statistics page.
-- **Expiration & Smart SQLite Maintenance**: Lifetimes of `24h`, `48h`, or `1w` (UTC) with deterministic batched background purging, WAL checkpointing, and `PRAGMA optimize`.
+- **URL Shortening & Custom Aliases**: Shorten long URLs, optionally pick a custom alias (with configurable banned-words filtering backed by LDNOOBW EN+FR), clean marketing trackers (`utm_*`, `fbclid`, `gclid`, `si`…), or generate intentionally very long URLs.
+- **Privacy & Control**: Optional password protection (`scrypt`), 1-click *Burn after reading* self-destruct links, and instant creator revocation (`DELETE /api/urls/<code>` with `X-Delete-Token`, no account needed).
+- **1-Click QR Code & Native Mobile Share**: Client-side SVG/PNG QR Code generation and Web Share API on mobile, plus instant Paste button and global `Ctrl+V` shortcut.
+- **Expiration & Smart SQLite Maintenance**: Lifetimes of `1h`, `24h`, `48h`, `1w`, or `30d` (UTC) with deterministic batched background purging, WAL checkpointing, and `PRAGMA optimize`.
 - **Usage Limits & Preview-Bot Protection**: Atomic click caps (`uses_limit`) protected against `HEAD` probes and messaging link-preview bots (Slack, Discord, WhatsApp, Telegram, Teams, etc.).
 - **Bilingual UI (FR / EN) & Light/Dark Mode**: Auto-detected language and theme with instant toggles, zero FOUC, and 100 % locally vendored Bootstrap (zero external CDN calls, pure `'self'` CSP).
 - **Statistics**: HTML stats page (`/stats/<short_code>`) and JSON API (`/api/urls/<short_code>`).

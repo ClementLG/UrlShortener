@@ -33,6 +33,20 @@ _DEFAULT_CSP = (
     "form-action 'self'"
 )
 
+# Password unlock form POSTs to /<code> which 302-redirects to an external http(s) target.
+# Chromium/WebKit enforce `form-action` across form redirect chains, so allow http:/https: here only.
+PASSWORD_PROMPT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self' https: http:"
+)
+
 _APIDOCS_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://cdn.jsdelivr.net; "
@@ -41,7 +55,8 @@ _APIDOCS_CSP = (
     "font-src 'self'; "
     "connect-src 'self'; "
     "frame-ancestors 'none'; "
-    "base-uri 'self'"
+    "base-uri 'self'; "
+    "form-action 'self'"
 )
 
 

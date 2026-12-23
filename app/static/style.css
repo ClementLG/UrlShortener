@@ -225,6 +225,24 @@ body {
     background-color: transparent;
 }
 
+.url-input-wrap {
+    position: relative;
+}
+
+.url-input-with-btn {
+    padding-right: 4.8rem;
+}
+
+.paste-inline-btn {
+    position: absolute;
+    top: 50%;
+    right: 0.6rem;
+    transform: translateY(-50%);
+    font-size: 0.78rem;
+    padding: 0.25rem 0.6rem;
+    z-index: 4;
+}
+
 /* Buttons */
 .btn-primary {
     background: var(--app-btn-gradient);
@@ -311,6 +329,55 @@ body {
 
 .long-url {
     word-break: break-all;
+}
+
+.token-label {
+    font-size: 0.75rem;
+    margin-bottom: 0.15rem;
+}
+
+.token-value {
+    display: inline-block;
+    font-size: 0.8rem;
+    color: var(--app-text);
+    background-color: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 0.4rem;
+    padding: 0.15rem 0.45rem;
+    word-break: break-all;
+    user-select: all;
+}
+
+/* Discreet keyboard shortcut legend */
+.kbd-legend {
+    margin-top: 1.15rem;
+    justify-content: center;
+    align-items: center;
+    gap: 1.1rem;
+    flex-wrap: wrap;
+    font-size: 0.76rem;
+    color: var(--app-muted);
+    opacity: 0.85;
+}
+
+.kbd-legend kbd {
+    display: inline-block;
+    padding: 0.1rem 0.38rem;
+    font-size: 0.72rem;
+    font-family: inherit;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--app-text);
+    background-color: var(--app-surface-subtle);
+    border: 1px solid var(--app-input-border);
+    border-bottom-width: 2px;
+    border-radius: 0.35rem;
+    vertical-align: baseline;
+}
+
+.kbd-sep {
+    margin: 0 0.12rem;
+    opacity: 0.7;
 }
 
 /* Subtle KPI tiles & panels (stats + warning preview) */

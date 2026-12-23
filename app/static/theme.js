@@ -26,9 +26,13 @@
         const btn = document.getElementById('theme-toggle');
         if (btn) {
             const isDark = theme === 'dark';
+            const isFr = (document.documentElement.getAttribute('lang') || 'en').toLowerCase() === 'fr';
+            const label = isFr
+                ? (isDark ? 'Passer en mode clair' : 'Passer en mode sombre')
+                : (isDark ? 'Switch to light mode' : 'Switch to dark mode');
             btn.setAttribute('aria-pressed', String(isDark));
-            btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
-            btn.setAttribute('title', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('title', label);
         }
     }
 

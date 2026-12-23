@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}500 - {{ t.err_500_title }}{% endblock %}
+{% block title %}{{ status_code or 500 }} - {{ error_title or t.err_500_title }}{% endblock %}
 {% block container_class %}text-center{% endblock %}
 
 {% block content %}
     {% include 'partials/logo.html' %}
-    <div class="error-code text-danger mb-2 tabular-nums">500</div>
-    <h1 class="h4 app-title mb-2">{{ t.err_500_title }}</h1>
-    <p class="app-subtitle mb-4">{{ t.err_500_msg }}</p>
+    <div class="error-code text-danger mb-2 tabular-nums">{{ status_code or 500 }}</div>
+    <h1 class="h4 app-title mb-2">{{ error_title or t.err_500_title }}</h1>
+    <p class="app-subtitle mb-4">{{ error_message or t.err_500_msg }}</p>
     <a href="/" class="btn btn-primary">{{ t.btn_back_home }}</a>
 {% endblock %}

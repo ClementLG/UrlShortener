@@ -105,11 +105,20 @@
         if (btnPng) {
             btnPng.addEventListener('click', () => {
                 if (!currentSvgText) return;
-                const svgBlob = new Blob([currentSvgText], { type: 'image/svg+xml;charset=utf-8' });
+                const size = 512;
+                // Firefox/Safari require explicit width & height attributes on an SVG drawn to <canvas>
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(currentSvgText, 'image/svg+xml');
+                const svgEl = doc.documentElement;
+                if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg') return;
+                svgEl.setAttribute('width', String(size));
+                svgEl.setAttribute('height', String(size));
+                const sizedSvg = new XMLSerializer().serializeToString(svgEl);
+
+                const svgBlob = new Blob([sizedSvg], { type: 'image/svg+xml;charset=utf-8' });
                 const svgUrl = URL.createObjectURL(svgBlob);
                 const img = new Image();
                 img.onload = () => {
-                    const size = 512;
                     const canvas = document.createElement('canvas');
                     canvas.width = size;
                     canvas.height = size;

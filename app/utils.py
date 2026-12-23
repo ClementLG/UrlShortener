@@ -1,17 +1,28 @@
 import datetime
+import hashlib
 import re
 import secrets
 import string
 import unicodedata
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 ALPHABET = string.ascii_letters + string.digits
 
 ALLOWED_DURATIONS = {
+    '1h': datetime.timedelta(hours=1),
     '24h': datetime.timedelta(hours=24),
     '48h': datetime.timedelta(hours=48),
     '1w': datetime.timedelta(weeks=1),
+    '30d': datetime.timedelta(days=30),
 }
+
+# Common marketing/analytics tracking query parameters removed when strip_tracking is enabled
+_TRACKING_PARAM_NAMES = frozenset({
+    'fbclid', 'gclid', 'gbraid', 'wbraid', 'dclid', 'msclkid', 'yclid',
+    'twclid', 'ttclid', 'igshid', 'igsh', 'mc_cid', 'mc_eid',
+    '_hsenc', '_hsmi', 'hsctatracking', 'si', 'spm', 'ref_src', 'ref_url',
+    'mkt_tok', 'vero_id', 'oly_enc_id', 'oly_anon_id', 's_cid', 'icid',
+})
 
 RESERVED_CODES = frozenset({
     'api',
@@ -26,7 +37,9 @@ RESERVED_CODES = frozenset({
     'lang',
 })
 
-# Messaging & social link-preview user-agent substrings that should not consume uses_limit
+# Messaging & social link-preview crawler user-agent substrings that should not consume uses_limit.
+# Keep these specific to preview bots — avoid broad app tokens (e.g. 'pinterest', 'snapchat',
+# 'line/', 'teams') that also appear in real in-app mobile/desktop browser User-Agents.
 _PREVIEW_BOT_SIGNATURES = (
     'slackbot',
     'discordbot',
@@ -40,15 +53,12 @@ _PREVIEW_BOT_SIGNATURES = (
     'applebot',
     'bingpreview',
     'embedly',
-    'pinterest',
+    'pinterestbot',
     'vkshare',
     'mattermost',
     'microsoftpreview',
-    'teams',
-    'snapchat',
-    'viber',
-    'line/',
-    'signal',
+    'snap url preview',
+    'linespider',
     'google-read-aloud',
     'meta-externalagent',
 )
@@ -179,6 +189,45 @@ def normalize_url(raw_url: str) -> str:
         if _HOST_PORT_PATTERN.match(url) or not _SCHEME_PATTERN.match(url):
             url = 'https://' + url
     return url
+
+
+def strip_tracking_params(url: str) -> str:
+    """Remove common marketing/analytics tracking query params while keeping functional params."""
+    try:
+        parsed = urlparse(url)
+        if not parsed.query:
+            return url
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        filtered = [
+            (k, v)
+            for k, v in pairs
+            if not (k.lower().startswith('utm_') or k.lower() in _TRACKING_PARAM_NAMES)
+        ]
+        if len(filtered) == len(pairs):
+            return url
+        new_query = urlencode(filtered, doseq=True)
+        return urlunparse((
+            parsed.scheme,
+            parsed.netloc,
+            parsed.path,
+            parsed.params,
+            new_query,
+            parsed.fragment,
+        ))
+    except ValueError:
+        return url
+
+
+def generate_delete_token() -> tuple[str, str]:
+    """Generate a random revocation token and its SHA-256 hex digest for DB storage."""
+    token = secrets.token_urlsafe(24)
+    digest = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    return token, digest
+
+
+def hash_delete_token(token: str) -> str:
+    """Return SHA-256 hex digest of a revocation token."""
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
 def is_valid_url(url: str, max_length: int = 4096) -> bool:

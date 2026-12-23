@@ -26,8 +26,10 @@ def _open_connection(db_path: str) -> sqlite3.Connection:
     if db_path != ':memory:':
         parent_dir = os.path.dirname(os.path.abspath(db_path))
         os.makedirs(parent_dir, exist_ok=True)
+        conn = sqlite3.connect(db_path, timeout=5.0)
+    else:
+        conn = sqlite3.connect(db_path, timeout=5.0, check_same_thread=False)
 
-    conn = sqlite3.connect(db_path, timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA busy_timeout = 5000')
     if db_path != ':memory:':
@@ -42,11 +44,17 @@ def _open_connection(db_path: str) -> sqlite3.Connection:
 
 
 def get_db() -> sqlite3.Connection:
-    """Return a per-request SQLite connection, creating directories if needed."""
+    """Return a per-request SQLite connection (or persistent per-app connection for ':memory:')."""
     db = getattr(g, '_database', None)
     if db is None:
         db_path = get_db_path(current_app.config['DATABASE_URI'])
-        db = _open_connection(db_path)
+        if db_path == ':memory:':
+            db = current_app.extensions.get('_memory_db')
+            if db is None:
+                db = _open_connection(db_path)
+                current_app.extensions['_memory_db'] = db
+        else:
+            db = _open_connection(db_path)
         g._database = db
     return db
 
@@ -54,7 +62,7 @@ def get_db() -> sqlite3.Connection:
 def close_db(exception=None):
     """Close the database connection at the end of the request/context."""
     db = g.pop('_database', None)
-    if db is not None:
+    if db is not None and db is not current_app.extensions.get('_memory_db'):
         db.close()
 
 
@@ -66,10 +74,17 @@ def init_db(reset: bool = False):
     with current_app.open_resource('schema.sql', mode='r') as f:
         db.executescript(f.read())
 
-    # Non-destructive migration for existing databases created before warn_redirect existed
+    # Non-destructive migrations for existing databases
     columns = {row['name'] for row in db.execute('PRAGMA table_info(urls)').fetchall()}
-    if 'warn_redirect' not in columns:
-        db.execute('ALTER TABLE urls ADD COLUMN warn_redirect INTEGER NOT NULL DEFAULT 0')
+    migrations = (
+        ('warn_redirect', 'ALTER TABLE urls ADD COLUMN warn_redirect INTEGER NOT NULL DEFAULT 0'),
+        ('burn_after_read', 'ALTER TABLE urls ADD COLUMN burn_after_read INTEGER NOT NULL DEFAULT 0'),
+        ('password_hash', 'ALTER TABLE urls ADD COLUMN password_hash TEXT DEFAULT NULL'),
+        ('delete_token_hash', 'ALTER TABLE urls ADD COLUMN delete_token_hash TEXT DEFAULT NULL'),
+    )
+    for col_name, ddl in migrations:
+        if col_name not in columns:
+            db.execute(ddl)
 
     db.commit()
 

@@ -59,7 +59,7 @@ def method_not_allowed(e):
     description = e.description or 'Method not allowed.'
     if _wants_json():
         return jsonify(error=description), 405
-    return render_template('400.html', error_message=description), 405
+    return render_template('400.html', status_code=405, error_title='Method Not Allowed', error_message=description), 405
 
 
 @errors_bp.app_errorhandler(413)
@@ -69,7 +69,7 @@ def payload_too_large(e):
     logger.warning('Payload Too Large (413) - IP: %s - Path: %s', request.remote_addr, sanitize_for_log(request.path))
     if _wants_json():
         return jsonify(error=description), 413
-    return render_template('400.html', error_message=description), 413
+    return render_template('400.html', status_code=413, error_title='Payload Too Large', error_message=description), 413
 
 
 @errors_bp.app_errorhandler(429)
@@ -98,4 +98,4 @@ def service_unavailable(e):
     logger.warning('Service Unavailable (503) - IP: %s - %s', request.remote_addr, sanitize_for_log(description))
     if _wants_json():
         return jsonify(error=description), 503
-    return render_template('500.html'), 503
+    return render_template('500.html', status_code=503, error_title='Service Unavailable', error_message=description), 503

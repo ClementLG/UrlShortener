@@ -10,11 +10,19 @@ const I18N = {
         invalidServerUrl: 'Received an invalid short URL from the server.',
         readyLabel: 'Your short link is ready',
         previewNote: 'Note: visitors will see a destination preview page before being redirected.',
+        burnNote: 'Burn after reading: this link will self-destruct after 1 visit.',
+        protectedNote: 'Password protected: visitors must enter the password to unlock.',
         copy: 'Copy',
         copied: 'Copied!',
+        share: 'Share',
         failed: 'Failed',
         stats: 'Stats',
         qr: 'QR',
+        revoke: 'Delete',
+        revoked: 'Link revoked and deleted.',
+        revokeFailed: 'Could not revoke this link.',
+        deleteTokenLabel: 'Revocation token (shown once)',
+        pasted: 'Pasted!',
         recentLinks: 'Recent links',
         noRecent: 'No recent links yet.',
         clearHistory: 'Clear history',
@@ -51,11 +59,19 @@ const I18N = {
         invalidServerUrl: 'URL raccourcie invalide reçue du serveur.',
         readyLabel: 'Votre lien court est prêt',
         previewNote: 'Note : les visiteurs verront une page d\u2019aperçu avant la redirection.',
+        burnNote: 'Usage unique : ce lien s\u2019auto-détruira après 1 visite.',
+        protectedNote: 'Protégé par mot de passe : les visiteurs devront saisir le mot de passe.',
         copy: 'Copier',
         copied: 'Copié !',
+        share: 'Partager',
         failed: 'Échec',
         stats: 'Stats',
         qr: 'QR',
+        revoke: 'Supprimer',
+        revoked: 'Lien révoqué et supprimé.',
+        revokeFailed: 'Impossible de supprimer ce lien.',
+        deleteTokenLabel: 'Jeton de révocation (affiché une seule fois)',
+        pasted: 'Collé !',
         recentLinks: 'Liens récents',
         noRecent: 'Aucun lien récent pour le moment.',
         clearHistory: 'Effacer l\u2019historique',
@@ -93,6 +109,10 @@ function t(key) {
     return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
 }
 
+function canNativeShare() {
+    return typeof navigator.share === 'function';
+}
+
 function isSafeHttpUrl(value) {
     if (typeof value !== 'string') {
         return false;
@@ -115,20 +135,35 @@ function getHistory() {
     }
 }
 
-function saveUrlToHistory(longUrl, shortUrl, shortCode) {
+function setHistory(items) {
+    try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+    } catch {
+        // Ignore storage quota errors
+    }
+}
+
+function saveUrlToHistory(longUrl, shortUrl, shortCode, deleteToken) {
     if (!isSafeHttpUrl(shortUrl)) {
         return;
     }
     const history = getHistory().filter((item) => item && item.short_url !== shortUrl);
-    history.unshift({ long_url: longUrl, short_url: shortUrl, short_code: shortCode });
+    history.unshift({
+        long_url: longUrl,
+        short_url: shortUrl,
+        short_code: shortCode,
+        delete_token: deleteToken || null,
+    });
     if (history.length > MAX_HISTORY) {
         history.length = MAX_HISTORY;
     }
-    try {
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch {
-        // Ignore storage quota errors
-    }
+    setHistory(history);
+}
+
+function removeUrlFromHistory(shortCode) {
+    const remaining = getHistory().filter((item) => item && item.short_code !== shortCode);
+    setHistory(remaining);
+    displayHistory();
 }
 
 function clearHistory() {
@@ -141,7 +176,11 @@ function clearHistory() {
 }
 
 async function copyToClipboard(text, button) {
-    const originalText = button.textContent;
+    if (!button.dataset.origText) {
+        button.dataset.origText = button.textContent;
+    }
+    const originalText = button.dataset.origText;
+    clearTimeout(button._resetTimer);
     try {
         if (navigator.clipboard && window.isSecureContext) {
             await navigator.clipboard.writeText(text);
@@ -160,14 +199,60 @@ async function copyToClipboard(text, button) {
     } catch {
         button.textContent = t('failed');
     }
-    setTimeout(() => {
+    button._resetTimer = setTimeout(() => {
         button.textContent = originalText;
         button.classList.remove('btn-success');
         button.classList.add('btn-soft');
     }, 1500);
 }
 
+async function shareUrl(url) {
+    if (!canNativeShare()) {
+        return;
+    }
+    try {
+        await navigator.share({ title: document.title, url });
+    } catch {
+        // Ignore user cancel (AbortError)
+    }
+}
+
+async function revokeShortUrl(shortCode, deleteToken, button, resultDiv) {
+    if (!deleteToken) {
+        return;
+    }
+    button.disabled = true;
+    try {
+        const resp = await fetch('/api/urls/' + encodeURIComponent(shortCode), {
+            method: 'DELETE',
+            headers: { 'X-Delete-Token': deleteToken },
+        });
+        if (resp.ok || resp.status === 404) {
+            removeUrlFromHistory(shortCode);
+            if (resultDiv && resultDiv.dataset.shortCode === shortCode) {
+                delete resultDiv.dataset.shortCode;
+                resultDiv.replaceChildren();
+                const box = document.createElement('div');
+                box.className = 'result-box small text-muted';
+                box.textContent = t('revoked');
+                resultDiv.appendChild(box);
+            }
+        } else {
+            button.disabled = false;
+            if (resultDiv) {
+                renderError(resultDiv, t('revokeFailed'));
+            }
+        }
+    } catch {
+        button.disabled = false;
+        if (resultDiv) {
+            renderError(resultDiv, t('networkError'));
+        }
+    }
+}
+
 function renderError(container, message) {
+    delete container.dataset.shortCode;
     container.replaceChildren();
     const box = document.createElement('div');
     box.className = 'result-box result-box-error small';
@@ -180,12 +265,15 @@ function renderError(container, message) {
     container.appendChild(box);
 }
 
-function renderSuccess(container, shortUrl, shortCode, warningPage) {
+function renderSuccess(container, data) {
     container.replaceChildren();
+    const shortUrl = data.short_url;
+    const shortCode = data.short_code || shortUrl.split('/').pop();
     if (!isSafeHttpUrl(shortUrl)) {
         renderError(container, t('invalidServerUrl'));
         return;
     }
+    container.dataset.shortCode = shortCode;
 
     const box = document.createElement('div');
     box.className = 'result-box result-box-success';
@@ -211,13 +299,23 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
     infoDiv.appendChild(link);
 
     const actionsDiv = document.createElement('div');
-    actionsDiv.className = 'd-flex gap-1';
+    actionsDiv.className = 'd-flex flex-wrap gap-1';
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'btn btn-soft btn-sm';
     copyBtn.textContent = t('copy');
     copyBtn.addEventListener('click', () => copyToClipboard(shortUrl, copyBtn));
+    actionsDiv.appendChild(copyBtn);
+
+    if (canNativeShare()) {
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'btn btn-soft btn-sm';
+        shareBtn.textContent = t('share');
+        shareBtn.addEventListener('click', () => shareUrl(shortUrl));
+        actionsDiv.appendChild(shareBtn);
+    }
 
     const qrBtn = document.createElement('button');
     qrBtn.type = 'button';
@@ -228,25 +326,69 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
             window.openQrModal(shortUrl, shortCode);
         }
     });
+    actionsDiv.appendChild(qrBtn);
 
     const statsLink = document.createElement('a');
     statsLink.href = '/stats/' + encodeURIComponent(shortCode);
     statsLink.className = 'btn btn-soft btn-sm';
     statsLink.textContent = t('stats');
-
-    actionsDiv.appendChild(copyBtn);
-    actionsDiv.appendChild(qrBtn);
     actionsDiv.appendChild(statsLink);
+
+    if (data.delete_token) {
+        const revokeBtn = document.createElement('button');
+        revokeBtn.type = 'button';
+        revokeBtn.className = 'btn btn-soft btn-sm text-danger';
+        revokeBtn.textContent = t('revoke');
+        revokeBtn.addEventListener('click', () => revokeShortUrl(shortCode, data.delete_token, revokeBtn, container));
+        actionsDiv.appendChild(revokeBtn);
+    }
 
     row.appendChild(infoDiv);
     row.appendChild(actionsDiv);
     box.appendChild(row);
 
-    if (warningPage) {
-        const note = document.createElement('div');
-        note.className = 'small text-muted mt-2 pt-2 border-top';
-        note.textContent = t('previewNote');
-        box.appendChild(note);
+    if (data.delete_token) {
+        const tokenRow = document.createElement('div');
+        tokenRow.className = 'token-row d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 pt-2 border-top';
+
+        const tokenInfo = document.createElement('div');
+        tokenInfo.className = 'min-w-0';
+
+        const tokenLabel = document.createElement('div');
+        tokenLabel.className = 'token-label text-muted';
+        tokenLabel.textContent = t('deleteTokenLabel');
+        tokenInfo.appendChild(tokenLabel);
+
+        const tokenCode = document.createElement('code');
+        tokenCode.className = 'token-value';
+        tokenCode.textContent = data.delete_token;
+        tokenInfo.appendChild(tokenCode);
+
+        const copyTokenBtn = document.createElement('button');
+        copyTokenBtn.type = 'button';
+        copyTokenBtn.className = 'btn btn-soft btn-sm';
+        copyTokenBtn.textContent = t('copy');
+        copyTokenBtn.addEventListener('click', () => copyToClipboard(data.delete_token, copyTokenBtn));
+
+        tokenRow.appendChild(tokenInfo);
+        tokenRow.appendChild(copyTokenBtn);
+        box.appendChild(tokenRow);
+    }
+
+    const notes = [];
+    if (data.burn_after_read) notes.push(t('burnNote'));
+    if (data.password_protected) notes.push(t('protectedNote'));
+    if (data.warning_page) notes.push(t('previewNote'));
+
+    if (notes.length > 0) {
+        const noteWrap = document.createElement('div');
+        noteWrap.className = 'small text-muted mt-2 pt-2 border-top d-flex flex-column gap-1';
+        notes.forEach((msg) => {
+            const line = document.createElement('div');
+            line.textContent = msg;
+            noteWrap.appendChild(line);
+        });
+        box.appendChild(noteWrap);
     }
 
     container.appendChild(box);
@@ -255,6 +397,7 @@ function renderSuccess(container, shortUrl, shortCode, warningPage) {
 function displayHistory() {
     const historyDiv = document.getElementById('history');
     const historyBtn = document.getElementById('history-btn');
+    const resultDiv = document.getElementById('result');
     if (!historyDiv || !historyBtn) {
         return;
     }
@@ -310,21 +453,31 @@ function displayHistory() {
                 window.openQrModal(item.short_url, shortCode);
             }
         });
+        actions.appendChild(qrBtn);
 
         const statsLink = document.createElement('a');
         statsLink.href = '/stats/' + encodeURIComponent(shortCode);
         statsLink.className = 'btn btn-soft btn-sm';
         statsLink.textContent = t('stats');
+        actions.appendChild(statsLink);
 
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'btn btn-soft btn-sm';
         copyBtn.textContent = t('copy');
         copyBtn.addEventListener('click', () => copyToClipboard(item.short_url, copyBtn));
-
-        actions.appendChild(qrBtn);
-        actions.appendChild(statsLink);
         actions.appendChild(copyBtn);
+
+        if (item.delete_token) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn btn-soft btn-sm text-danger';
+            delBtn.title = t('revoke');
+            delBtn.setAttribute('aria-label', t('revoke'));
+            delBtn.textContent = '×';
+            delBtn.addEventListener('click', () => revokeShortUrl(shortCode, item.delete_token, delBtn, resultDiv));
+            actions.appendChild(delBtn);
+        }
 
         li.appendChild(urlContainer);
         li.appendChild(actions);
@@ -481,10 +634,56 @@ async function loadProtectionLists() {
 document.addEventListener('DOMContentLoaded', () => {
     displayHistory();
 
+    const kbdPasteMod = document.getElementById('kbd-paste-mod');
+    if (kbdPasteMod && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent || '')) {
+        kbdPasteMod.textContent = '⌘';
+    }
+
     const listsModal = document.getElementById('lists-modal');
     if (listsModal) {
         listsModal.addEventListener('show.bs.modal', loadProtectionLists);
     }
+
+    const urlInput = document.getElementById('long_url');
+    const pasteBtn = document.getElementById('paste-url-btn');
+    if (pasteBtn && urlInput) {
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+            pasteBtn.classList.add('d-none');
+            urlInput.classList.remove('url-input-with-btn');
+        } else {
+            pasteBtn.dataset.origText = pasteBtn.textContent;
+            pasteBtn.addEventListener('click', async () => {
+                const orig = pasteBtn.dataset.origText;
+                clearTimeout(pasteBtn._resetTimer);
+                try {
+                    const clip = (await navigator.clipboard.readText()).trim();
+                    if (clip) {
+                        urlInput.value = clip;
+                        urlInput.focus();
+                        pasteBtn.textContent = t('pasted');
+                        pasteBtn._resetTimer = setTimeout(() => { pasteBtn.textContent = orig; }, 1200);
+                    }
+                } catch {
+                    urlInput.focus();
+                }
+            });
+        }
+    }
+
+    // Global paste shortcut: pasting anywhere outside an input or open modal fills the URL field
+    document.addEventListener('paste', (e) => {
+        if (!urlInput || document.querySelector('.modal.show')) return;
+        const active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+            return;
+        }
+        const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
+        if (text.trim()) {
+            e.preventDefault();
+            urlInput.value = text.trim();
+            urlInput.focus();
+        }
+    });
 
     const customSlugInput = document.getElementById('custom_slug');
     const longUrlToggle = document.getElementById('long_url_option');
@@ -497,18 +696,68 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const burnToggle = document.getElementById('burn_after_read');
+    const usesLimitInput = document.getElementById('uses_limit');
+    if (burnToggle && usesLimitInput) {
+        burnToggle.addEventListener('change', () => {
+            if (burnToggle.checked) {
+                usesLimitInput.value = '1';
+                usesLimitInput.disabled = true;
+            } else {
+                usesLimitInput.disabled = false;
+                if (usesLimitInput.value === '1') {
+                    usesLimitInput.value = '';
+                }
+            }
+        });
+    }
+
     const form = document.getElementById('shorten-form');
     if (!form) {
         return;
     }
 
+    // Enter shortcut: submit from any form control (including select/switches) or page body when a URL is present
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+            return;
+        }
+        if (document.querySelector('.modal.show')) {
+            return;
+        }
+        const active = document.activeElement;
+        if (active && (active.tagName === 'BUTTON' || active.tagName === 'A' || active.tagName === 'TEXTAREA')) {
+            return;
+        }
+        const insideForm = active && form.contains(active);
+        const hasUrl = Boolean(urlInput && urlInput.value.trim());
+        if (!insideForm && !hasUrl) {
+            return;
+        }
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn && submitBtn.disabled) {
+            return;
+        }
+        e.preventDefault();
+        if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit();
+        } else {
+            form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+    });
+
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const longUrl = document.getElementById('long_url').value.trim();
+        const longUrl = urlInput ? urlInput.value.trim() : '';
         const duration = document.getElementById('duration').value;
-        const usesLimit = document.getElementById('uses_limit').value;
+        const usesLimit = usesLimitInput && !usesLimitInput.disabled ? usesLimitInput.value : '';
         const longUrlOption = longUrlToggle ? longUrlToggle.checked : false;
         const customSlug = customSlugInput ? customSlugInput.value.trim() : '';
+        const passwordInput = document.getElementById('password');
+        const password = passwordInput ? passwordInput.value : '';
+        const burnAfterRead = burnToggle ? burnToggle.checked : false;
+        const stripTrackingEl = document.getElementById('strip_tracking');
+        const stripTracking = stripTrackingEl ? stripTrackingEl.checked : false;
         const resultDiv = document.getElementById('result');
         const submitButton = form.querySelector('button[type="submit"]');
 
@@ -531,9 +780,14 @@ document.addEventListener('DOMContentLoaded', () => {
             duration: duration,
             uses_limit: usesLimit ? parseInt(usesLimit, 10) : null,
             long_url_option: longUrlOption,
+            burn_after_read: burnAfterRead,
+            strip_tracking: stripTracking,
         };
         if (customSlug) {
             bodyPayload.custom_slug = customSlug;
+        }
+        if (password) {
+            bodyPayload.password = password;
         }
 
         try {
@@ -548,9 +802,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (response.ok) {
                 const shortCode = data.short_code || data.short_url.split('/').pop();
-                renderSuccess(resultDiv, data.short_url, shortCode, Boolean(data.warning_page));
-                saveUrlToHistory(data.long_url || longUrl, data.short_url, shortCode);
+                renderSuccess(resultDiv, data);
+                saveUrlToHistory(data.long_url || longUrl, data.short_url, shortCode, data.delete_token);
                 displayHistory();
+                if (passwordInput) {
+                    passwordInput.value = '';
+                }
+                if (customSlugInput) {
+                    customSlugInput.value = '';
+                }
             } else {
                 renderError(resultDiv, data.error || `${t('requestFailed')} (${response.status}).`);
             }
