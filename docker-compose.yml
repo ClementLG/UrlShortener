@@ -1,14 +1,43 @@
 services:
   web:
     build: .
+    restart: unless-stopped
+    init: true
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      - FLASK_APP=app.py
-    #ports:
-      #- "5000:5000" # Uncomment to expose the application on your host
+      FLASK_ENV: ${FLASK_ENV:-production}
+      DATABASE_URI: ${DATABASE_URI:-sqlite:////app/data/urls.db}
+      TRUST_PROXY_COUNT: ${TRUST_PROXY_COUNT:-1}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
+      ENABLE_APIDOCS: ${ENABLE_APIDOCS:-false}
+      LOG_FILE: ${LOG_FILE:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    # Bound to loopback by default so the container cannot bypass host firewalls.
+    # If your reverse proxy runs in Docker (e.g. Traefik), remove 'ports:' and
+    # attach this service to your proxy's Docker network instead.
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-5000}:5000"
+    expose:
+      - "5000"
     volumes:
-      - ../files/logvolume:/app/logs
-    command: >
-      sh -c "flask init-db &&
-             flask run --host=0.0.0.0"
+      - urlshortener_data:/app/data
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  urlshortener_data:

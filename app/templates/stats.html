@@ -1,74 +1,72 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>URL Statistics</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-</head>
-<body>
-    <div class="container">
-        <div class="card p-4 p-md-5">
-            <div class="text-center mb-4">
-                <h1 class="h3">URL Statistics</h1>
-                <p class="text-muted">Detailed information for your shortened link</p>
+{% extends "base.html" %}
+
+{% block title %}URL Statistics{% endblock %}
+
+{% block content %}
+    {% include 'partials/logo.html' %}
+    <div class="text-center mb-4">
+        <h1 class="h3">URL Statistics</h1>
+        <p class="text-muted mb-2">Detailed information for your shortened link</p>
+        {% if url_data.is_depleted %}
+            <span class="badge text-bg-warning">Usage Limit Reached</span>
+        {% else %}
+            <span class="badge text-bg-success">Active</span>
+        {% endif %}
+    </div>
+
+    <div class="row text-center g-4 mb-4">
+        <div class="col-md-6">
+            <div class="p-3 border bg-light rounded-3 h-100">
+                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" class="text-primary mb-2" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M14.082 2.182a.5.5 0 0 1 .103.557L8.528 15.467a.5.5 0 0 1-.917-.007L5.57 10.694.803 8.652a.5.5 0 0 1-.006-.916l12.728-5.657a.5.5 0 0 1 .556.103z"/>
+                </svg>
+                <h2 class="h1 mb-0">{{ url_data.clicks }}</h2>
+                <p class="mb-0 text-muted">Total Clicks</p>
             </div>
-
-            {% if url_data %}
-                <div class="row text-center g-4 mb-4">
-                    <div class="col-md-6">
-                        <div class="p-3 border bg-light rounded-3">
-                            <i class="fas fa-mouse-pointer fa-2x text-primary mb-2"></i>
-                            <h2 class="h1 mb-0">{{ url_data.clicks }}</h2>
-                            <p class="mb-0 text-muted">Total Clicks</p>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="p-3 border bg-light rounded-3">
-                            <i class="fas fa-calendar-times fa-2x text-danger mb-2"></i>
-                            <h3 class="h5 mb-0">Expires on</h3>
-                            <p class="mb-0 text-muted">{{ url_data.expiration_date }}</p>
-                        </div>
-                    </div>
-                </div>
-
-                <ul class="list-group list-group-flush">
-                    <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
-                        <strong>Short URL</strong>
-                        <a href="{{ request.host_url }}{{ url_data.short_code }}" target="_blank" class="long-url">{{ request.host_url }}{{ url_data.short_code }}</a>
-                    </li>
-                    <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
-                        <strong>Original URL</strong>
-                        <a href="{{ url_data.long_url }}" target="_blank" class="long-url">{{ url_data.long_url }}</a>
-                    </li>
-                   {% if url_data.uses_limit %}
-                   <li class="list-group-item d-flex justify-content-between align-items-center">
-                       <strong>Usage Limit</strong>
-                       <span>{{ url_data.uses_limit }}</span>
-                   </li>
-                   <li class="list-group-item d-flex justify-content-between align-items-center">
-                       <strong>Remaining Uses</strong>
-                       <span>{{ url_data.remaining_uses }}</span>
-                   </li>
-                   {% endif %}
-                </ul>
-
-            {% else %}
-                <div class="alert alert-warning text-center" role="alert">
-                    <i class="fas fa-exclamation-triangle fa-2x mb-2"></i>
-                    <h4 class="alert-heading">Not Found</h4>
-                    <p>The requested URL was not found or has expired.</p>
-                </div>
-            {% endif %}
-
-            <div class="mt-4 text-center">
-                <a href="/" class="btn btn-secondary">
-                    <i class="fas fa-arrow-left me-2"></i>Back to Home
-                </a>
+        </div>
+        <div class="col-md-6">
+            <div class="p-3 border bg-light rounded-3 h-100">
+                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="currentColor" class="text-danger mb-2" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/>
+                    <path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/>
+                </svg>
+                <h3 class="h5 mb-1">Expires on</h3>
+                <p class="mb-0 text-muted">
+                    <time id="expiration-time" datetime="{{ url_data.expiration_iso }}">{{ url_data.expiration_display }}</time>
+                </p>
             </div>
         </div>
     </div>
-</body>
-</html>
+
+    <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <strong>Short URL</strong>
+            <div class="d-flex align-items-center gap-2 long-url">
+                <a href="{{ url_data.short_url }}" target="_blank" rel="noopener noreferrer" class="long-url" id="short-url-link">{{ url_data.short_url }}</a>
+                <button type="button" class="btn btn-sm btn-light" id="copy-short-url">Copy</button>
+            </div>
+        </li>
+        <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <strong>Original URL</strong>
+            <a href="{{ url_data.long_url }}" target="_blank" rel="noopener noreferrer" class="long-url">{{ url_data.long_url }}</a>
+        </li>
+        {% if url_data.uses_limit is not none %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+            <strong>Usage Limit</strong>
+            <span>{{ url_data.uses_limit }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+            <strong>Remaining Uses</strong>
+            <span>{{ url_data.remaining_uses }}</span>
+        </li>
+        {% endif %}
+    </ul>
+
+    <div class="mt-4 text-center">
+        <a href="/" class="btn btn-secondary">Back to Home</a>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='stats.js') }}" defer></script>
+{% endblock %}

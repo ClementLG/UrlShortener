@@ -184,6 +184,12 @@ fabric.properties
 # idea folder, uncomment if you don't need it
 .idea
 
-# database
+# database & runtime data
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
 ./app/urls.db
 app/urls.db
+

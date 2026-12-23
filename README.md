@@ -1,130 +1,135 @@
 # URL Shortener
 
-A simple, yet powerful URL shortener application built with Python, Flask, and SQLite. It provides a clean user interface, a RESTful API, and detailed statistics for your shortened links. It is fully containerized using Docker for easy deployment.
+A simple, fast, self-hosted URL shortener built with Python, Flask, and SQLite. It provides a clean web UI, a JSON REST API with OpenAPI/Swagger documentation, link expiration, usage limits, and click statistics.
 
 ## Features
 
-*   **URL Shortening**: Quickly shorten long URLs.
-*   **Customizable Expiration**: Set expiration dates for your links (24h, 48h, or 1 week).
-*   **Usage Limits**: Limit the number of times a link can be used.
-*   **Statistics Page**: Track the number of clicks and other details for each shortened URL.
-*   **RESTful API**: Programmatically create short URLs with Swagger documentation.
-*   **Rate Limiting**: Basic DDoS protection on the API and redirection endpoints.
-*   **Comprehensive Logging**: Logs creations, accesses, expirations, and errors for monitoring and debugging.
-*   **Dockerized**: Comes with `Dockerfile` and `docker-compose.yml` for easy and consistent deployment.
+- **URL Shortening**: Shorten long URLs (or generate intentionally very long URLs via the advanced option).
+- **Expiration**: Choose link lifetimes of `24h`, `48h`, or `1w` (stored in UTC with automatic cleanup).
+- **Usage Limits**: Optionally cap the total number of clicks per link (enforced atomically).
+- **Statistics**: HTML stats page (`/stats/<short_code>`) and JSON API (`/api/urls/<short_code>`).
+- **OpenAPI / Swagger UI**: Interactive API docs at `/apidocs/` backed by `/openapi.json`.
+- **Rate Limiting**: Configurable per-endpoint rate limiting via Flask-Limiter.
+- **Production-Ready Docker Setup**: Python 3.13 slim image, non-root user, Gunicorn WSGI server, healthcheck (`/health`), persistent SQLite volume, and Docker log rotation.
 
-## Prerequisites
+## Quick Start with Docker
 
-*   Docker
-*   Docker Compose
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/ClementLG/UrlShortener.git
+   cd UrlShortener
+   ```
 
-## Installation and Running with Docker
+2. **(Optional) Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
 
-This is the recommended way to run the application.
+3. **Build and start:**
+   ```bash
+   docker compose up -d --build
+   ```
 
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/ClementLG/UrlShortener.git
-    cd url-shortener
-    ```
+4. **Access the app:**
+   - Web UI: `http://localhost:5000`
+   - API Docs (Swagger UI): `http://localhost:5000/apidocs/`
+   - Healthcheck: `http://localhost:5000/health`
 
-2.  **Build and run the application using Docker Compose:**
-    ```bash
-    docker-compose up -d --build
-    ```
-    This command will build the Docker image and start the application in the background. The database and logs will be initialized automatically.
+SQLite data is persisted automatically in the `urlshortener_data` Docker volume (`/app/data/urls.db`) and is **not** wiped on container restarts.
 
-3.  **Access the application:**
-    *   **Application**: `http://localhost:5000`
-    *   **API Documentation (Swagger)**: `http://localhost:5000/apidocs/`
+## Running Locally (Without Docker)
 
-## Installation (Manual, without Docker)
+```bash
+python -m venv .venv
+# Linux / macOS:
+source .venv/bin/activate
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
 
-If you prefer not to use Docker:
+pip install -r requirements.txt
+flask --app app run --debug
+```
 
-1.  **Prerequisites**:
-    *   Python 3.7+
-    *   Flask, Flask-Limiter, Flasgger
+To run the test suite locally:
+```bash
+python -m unittest discover -s tests -v
+```
 
-2.  **Clone the repository and navigate into it.**
+To run the full test suite + live container smoke tests via Docker Compose:
+```bash
+docker compose -f docker-compose.dev.yml up --build --abort-on-container-exit --exit-code-from tests
+```
 
-3.  **Create a virtual environment (recommended):**
-    ```bash
-    python3 -m venv venv
-    source venv/bin/activate  # On Linux/macOS
-    venv\Scripts\activate    # On Windows
-    ```
+To spin up an isolated dev/test instance (ephemeral in-memory DB on `http://127.0.0.1:5001`, rate limiting disabled):
+```bash
+docker compose -f docker-compose.dev.yml up --build web
+```
 
-4.  **Install dependencies:**
-    ```bash
-    pip install -r app/requirements.txt
-    ```
-
-5.  **Initialize the database:**
-    ```bash
-    flask init-db
-    ```
-
-6.  **Run the application:**
-    ```bash
-    flask run
-    ```
+To explicitly reset the database schema:
+```bash
+flask --app app init-db --reset
+```
 
 ## API Usage
 
-The application includes a RESTful API for creating short URLs.
-
 ### Create a Short URL
 
-*   **Endpoint**: `POST /api/urls`
-*   **Content-Type**: `application/json`
-
-**Request Body:**
+`POST /api/urls` (`Content-Type: application/json`)
 
 ```json
 {
-  "long_url": "https://your-long-url.com/with/a/very/long/path",
+  "long_url": "https://example.com/some/long/path",
   "duration": "24h",
+  "uses_limit": 100,
+  "long_url_option": false
+}
+```
+
+**Response (`201 Created`):**
+
+```json
+{
+  "short_url": "http://localhost:5000/aBc123",
+  "short_code": "aBc123",
+  "long_url": "https://example.com/some/long/path",
+  "expires_at": "2026-12-24T10:00:00Z",
   "uses_limit": 100
 }
 ```
 
-*   `long_url` (string, required): The original URL to shorten.
-*   `duration` (string, optional, default: `'24h'`): The validity period. Can be `'24h'`, `'48h'`, or `'1w'`.
-*   `uses_limit` (integer, optional): The maximum number of uses.
+### Get Link Statistics
 
-**Success Response (201 Created):**
-
-```json
-{
-  "short_url": "http://localhost:5000/aBcDeFg"
-}
-```
+`GET /api/urls/<short_code>`
 
 ## Project Structure
 
-```
-url_shortener/
+```text
+UrlShortener/
 ├── app/
-│   ├── __init__.py
-│   ├── app.py            # Main Flask application
-│   ├── config.py         # Configuration file
-│   ├── errors.py         # Custom error handlers
-│   ├── requirements.txt  # Python dependencies
-│   ├── schema.sql        # Database schema
-│   ├── static/           # Static files (CSS, images)
-│   └── templates/        # HTML templates
-├── logs/                 # (Created automatically) Log directory
-├── urls.db               # (Created automatically) SQLite database
-├── Dockerfile            # Instructions to build the Docker image
-├── docker-compose.yml    # Docker Compose configuration
-└── README.md
+│   ├── __init__.py       # Flask application factory, logging, security headers
+│   ├── config.py         # Environment-based configuration
+│   ├── db.py             # SQLite connection (WAL mode), schema init & cleanup
+│   ├── errors.py         # JSON & HTML error handlers
+│   ├── extensions.py     # Flask-Limiter instance
+│   ├── routes.py         # Web, redirect, stats, health & OpenAPI routes
+│   ├── schema.sql        # Idempotent SQLite schema + expiration index
+│   ├── utils.py          # URL validation, UTC helpers, secure code generation
+│   ├── static/           # CSS & optimized images
+│   └── templates/        # Jinja2 templates (base layout, pages, errors)
+├── tests/
+│   └── test_app.py       # Automated test suite
+├── wsgi.py               # Gunicorn WSGI entry point
+├── requirements.txt      # Python dependencies
+├── Dockerfile            # Production container image
+├── docker-compose.yml    # Compose stack with persistent volume & hardening
+├── .dockerignore
+└── .env.example
 ```
 
 ## Logs
 
-When running with Docker, logs are managed by the Docker daemon. You can view them with:
+In Docker, application and Gunicorn access/error logs stream directly to `stdout`/`stderr` with automatic `json-file` rotation (`10m` × 3):
+
 ```bash
-docker-compose logs -f
+docker compose logs -f
 ```
-When running manually, logs are stored in `logs/app.log`. They rotate weekly, and the last 4 weeks of logs are kept. (Can be binded in docker container)

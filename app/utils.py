@@ -1,0 +1,138 @@
+import datetime
+import re
+import secrets
+import string
+from urllib.parse import urlparse
+
+ALPHABET = string.ascii_letters + string.digits
+
+ALLOWED_DURATIONS = {
+    '24h': datetime.timedelta(hours=24),
+    '48h': datetime.timedelta(hours=48),
+    '1w': datetime.timedelta(weeks=1),
+}
+
+RESERVED_CODES = frozenset({
+    'api',
+    'stats',
+    'apidocs',
+    'openapi.json',
+    'static',
+    'health',
+    'favicon.ico',
+    'robots.txt',
+    'test',
+})
+
+_DOMAIN_PATTERN = re.compile(
+    r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9]{2,59})$'
+)
+_HOST_PORT_PATTERN = re.compile(r'^[a-zA-Z0-9.-]+:\d+(?:/.*)?$')
+_SCHEME_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
+_CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f]+')
+
+
+def utc_now() -> datetime.datetime:
+    """Return current timezone-aware UTC datetime."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def format_utc_db(dt: datetime.datetime) -> str:
+    """Format a datetime as UTC 'YYYY-MM-DD HH:MM:SS' for SQLite storage and comparison."""
+    return dt.astimezone(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def format_utc_iso(dt: datetime.datetime) -> str:
+    """Format a datetime as UTC ISO-8601 string with trailing 'Z'."""
+    return dt.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def parse_utc_datetime(value: str) -> datetime.datetime:
+    """Parse stored UTC timestamp strings (including legacy microsecond formats)."""
+    cleaned = value.strip()
+    if cleaned.endswith('Z'):
+        cleaned = cleaned[:-1] + '+00:00'
+    dt = datetime.datetime.fromisoformat(cleaned)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
+
+
+def calculate_expiration_date(duration: str) -> datetime.datetime:
+    """Return UTC expiration datetime for a valid duration key."""
+    if duration not in ALLOWED_DURATIONS:
+        raise ValueError(f"Invalid duration '{duration}'. Allowed values: {', '.join(ALLOWED_DURATIONS)}.")
+    return utc_now() + ALLOWED_DURATIONS[duration]
+
+
+def generate_short_code(length: int) -> str:
+    """Generate a cryptographically random URL-safe short code."""
+    while True:
+        code = ''.join(secrets.choice(ALPHABET) for _ in range(length))
+        if code.lower() not in RESERVED_CODES:
+            return code
+
+
+def normalize_url(raw_url: str) -> str:
+    """Trim whitespace and prepend https:// when no URL scheme is provided."""
+    url = raw_url.strip()
+    if not url:
+        return url
+    if '://' not in url:
+        if _HOST_PORT_PATTERN.match(url) or not _SCHEME_PATTERN.match(url):
+            url = 'https://' + url
+    return url
+
+
+def is_valid_url(url: str, max_length: int = 4096) -> bool:
+    """Validate that url is a well-formed http/https URL without embedded credentials."""
+    if not isinstance(url, str) or not url or len(url) > max_length:
+        return False
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return False
+
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme.lower() not in ('http', 'https'):
+            return False
+
+        # Reject embedded credentials (userinfo phishing trick: https://bank.com@evil.tld)
+        if parsed.username is not None or parsed.password is not None:
+            return False
+
+        # Accessing parsed.port validates that the port is numeric and in 0..65535
+        port = parsed.port
+        if port is not None and not (1 <= port <= 65535):
+            return False
+
+        hostname = parsed.hostname
+        if not hostname:
+            return False
+
+        ascii_host = hostname.rstrip('.').encode('idna').decode('ascii').lower()
+        if len(ascii_host) > 253:
+            return False
+
+        return _DOMAIN_PATTERN.match(ascii_host) is not None
+    except (ValueError, UnicodeError):
+        return False
+
+
+def sanitize_for_log(value: str, max_len: int = 200) -> str:
+    """Strip control characters (including CR/LF) to prevent log injection."""
+    cleaned = _CONTROL_CHARS_RE.sub(' ', str(value))
+    if len(cleaned) > max_len:
+        return cleaned[:max_len] + '...'
+    return cleaned
+
+
+def redact_url_for_log(url: str) -> str:
+    """Return scheme://netloc/path without query parameters or fragments for safe logging."""
+    try:
+        parsed = urlparse(url)
+        base = f'{parsed.scheme}://{parsed.netloc}{parsed.path}'
+        if parsed.query:
+            base += '?<redacted>'
+        return sanitize_for_log(base, max_len=200)
+    except ValueError:
+        return sanitize_for_log(url, max_len=200)

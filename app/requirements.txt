@@ -1,4 +1,0 @@
-flask
-Flask-Limiter
-flasgger
-python-dotenv
