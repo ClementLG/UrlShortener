@@ -6,9 +6,38 @@ load_dotenv()
 
 
 def _parse_bool(value, default=False):
-    if value is None:
+    if value is None or str(value).strip() == '':
         return default
     return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _parse_int(value, default):
+    if value is None or str(value).strip() == '':
+        return default
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        return default
+
+
+def _parse_float(value, default):
+    if value is None or str(value).strip() == '':
+        return default
+    try:
+        return float(str(value).strip())
+    except ValueError:
+        return default
+
+
+def _parse_public_base_url(value):
+    cleaned = (value or '').strip().rstrip('/')
+    if not cleaned:
+        return ''
+    if cleaned.startswith(('http://', 'https://')):
+        return cleaned
+    if '://' in cleaned:
+        return ''
+    return 'https://' + cleaned
 
 
 def _parse_csv(value):
@@ -82,26 +111,26 @@ class Config:
     TESTING = False
 
     # Reject oversized HTTP bodies early (16 KiB is ample for JSON URL payloads)
-    MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH', 16 * 1024))
+    MAX_CONTENT_LENGTH = _parse_int(os.environ.get('MAX_CONTENT_LENGTH'), 16 * 1024)
     # Cache static assets (CSS, JS, images) in browsers/proxies for 1 hour (with ETag revalidation)
-    SEND_FILE_MAX_AGE_DEFAULT = int(os.environ.get('STATIC_CACHE_MAX_AGE', 3600))
+    SEND_FILE_MAX_AGE_DEFAULT = _parse_int(os.environ.get('STATIC_CACHE_MAX_AGE'), 3600)
 
-    DATABASE_URI = os.environ.get('DATABASE_URI', 'sqlite:///data/urls.db')
-    SHORT_CODE_LENGTH = int(os.environ.get('SHORT_CODE_LENGTH', 7))
-    LONG_CODE_LENGTH = int(os.environ.get('LONG_CODE_LENGTH', 2000))
-    MAX_URL_LENGTH = int(os.environ.get('MAX_URL_LENGTH', 4096))
-    MAX_URLS = int(os.environ.get('MAX_URLS', 10000))
-    CLEANUP_PROBABILITY = float(os.environ.get('CLEANUP_PROBABILITY', 0.05))
+    DATABASE_URI = os.environ.get('DATABASE_URI') or 'sqlite:///data/urls.db'
+    SHORT_CODE_LENGTH = _parse_int(os.environ.get('SHORT_CODE_LENGTH'), 7)
+    LONG_CODE_LENGTH = _parse_int(os.environ.get('LONG_CODE_LENGTH'), 2000)
+    MAX_URL_LENGTH = _parse_int(os.environ.get('MAX_URL_LENGTH'), 4096)
+    MAX_URLS = _parse_int(os.environ.get('MAX_URLS'), 10000)
+    CLEANUP_PROBABILITY = _parse_float(os.environ.get('CLEANUP_PROBABILITY'), 0.05)
 
     # --- Periodic SQLite Maintenance ---
     DB_CLEANUP_ENABLED = _parse_bool(os.environ.get('DB_CLEANUP_ENABLED'), default=True)
-    DB_CLEANUP_INTERVAL_MINUTES = float(os.environ.get('DB_CLEANUP_INTERVAL_MINUTES', 30))
-    DB_CLEANUP_BATCH_SIZE = int(os.environ.get('DB_CLEANUP_BATCH_SIZE', 500))
+    DB_CLEANUP_INTERVAL_MINUTES = _parse_float(os.environ.get('DB_CLEANUP_INTERVAL_MINUTES'), 30)
+    DB_CLEANUP_BATCH_SIZE = _parse_int(os.environ.get('DB_CLEANUP_BATCH_SIZE'), 500)
 
     # --- Custom Slug (Optional Alias) ---
     CUSTOM_SLUG_ENABLED = _parse_bool(os.environ.get('CUSTOM_SLUG_ENABLED'), default=True)
-    CUSTOM_SLUG_MIN_LENGTH = int(os.environ.get('CUSTOM_SLUG_MIN_LENGTH', 4))
-    CUSTOM_SLUG_MAX_LENGTH = int(os.environ.get('CUSTOM_SLUG_MAX_LENGTH', 32))
+    CUSTOM_SLUG_MIN_LENGTH = _parse_int(os.environ.get('CUSTOM_SLUG_MIN_LENGTH'), 4)
+    CUSTOM_SLUG_MAX_LENGTH = _parse_int(os.environ.get('CUSTOM_SLUG_MAX_LENGTH'), 32)
     CUSTOM_SLUG_BANNED_WORDS_ENABLED = _parse_bool(
         os.environ.get('CUSTOM_SLUG_BANNED_WORDS_ENABLED'), default=True
     )
@@ -113,7 +142,7 @@ class Config:
     IGNORE_PREVIEW_BOTS = _parse_bool(os.environ.get('IGNORE_PREVIEW_BOTS'), default=True)
 
     # Public canonical base URL (e.g. https://s.example.com) to prevent Host header spoofing
-    PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').strip().rstrip('/')
+    PUBLIC_BASE_URL = _parse_public_base_url(os.environ.get('PUBLIC_BASE_URL'))
     # Optional comma-separated list of allowed Host headers (e.g. s.example.com)
     TRUSTED_HOSTS = _parse_trusted_hosts(os.environ.get('TRUSTED_HOSTS'))
     # Toggle Swagger/OpenAPI endpoints (/apidocs/ and /openapi.json)
@@ -121,16 +150,16 @@ class Config:
 
     # Number of trusted reverse proxies in front of the app (e.g., Traefik/Nginx).
     # Set to 0 when exposed directly without a reverse proxy.
-    TRUST_PROXY_COUNT = int(os.environ.get('TRUST_PROXY_COUNT', 1))
+    TRUST_PROXY_COUNT = _parse_int(os.environ.get('TRUST_PROXY_COUNT'), 1)
 
     # --- Rate Limiting ---
     RATELIMIT_ENABLED = _parse_bool(os.environ.get('RATELIMIT_ENABLED'), default=True)
-    RATELIMIT_DEFAULT = os.environ.get('RATELIMIT_DEFAULT', '100 per day;20 per hour')
-    RATELIMIT_APPLICATION = os.environ.get('RATELIMIT_APPLICATION', '500 per hour')
-    RATELIMIT_REDIRECT = os.environ.get('RATELIMIT_REDIRECT', '10/minute')
-    RATELIMIT_API = os.environ.get('RATELIMIT_API', '5/minute')
+    RATELIMIT_DEFAULT = os.environ.get('RATELIMIT_DEFAULT') or '100 per day;20 per hour'
+    RATELIMIT_APPLICATION = os.environ.get('RATELIMIT_APPLICATION') or '500 per hour'
+    RATELIMIT_REDIRECT = os.environ.get('RATELIMIT_REDIRECT') or '10/minute'
+    RATELIMIT_API = os.environ.get('RATELIMIT_API') or '5/minute'
     # fixed-window keeps O(1) memory per key when using memory:// storage
-    RATELIMIT_STRATEGY = os.environ.get('RATELIMIT_STRATEGY', 'fixed-window')
+    RATELIMIT_STRATEGY = os.environ.get('RATELIMIT_STRATEGY') or 'fixed-window'
     RATELIMIT_STORAGE_URI = (
         os.environ.get('RATELIMIT_STORAGE_URI')
         or os.environ.get('RATELIMIT_STORAGE_URL')
@@ -141,10 +170,10 @@ class Config:
     # --- Anti-Abuse Protection ---
     ABUSE_PROTECTION_ENABLED = _parse_bool(os.environ.get('ABUSE_PROTECTION_ENABLED'), default=True)
     # Modes: balanced (block high-risk + warn medium/sensitive), strict (block >= warn), log_only, off
-    ABUSE_MODE = os.environ.get('ABUSE_MODE', 'balanced').strip().lower()
+    ABUSE_MODE = (os.environ.get('ABUSE_MODE') or 'balanced').strip().lower()
     ABUSE_WARN_SENSITIVE_SITES = _parse_bool(os.environ.get('ABUSE_WARN_SENSITIVE_SITES'), default=True)
-    ABUSE_WARN_THRESHOLD = int(os.environ.get('ABUSE_WARN_THRESHOLD', 40))
-    ABUSE_BLOCK_THRESHOLD = int(os.environ.get('ABUSE_BLOCK_THRESHOLD', 70))
+    ABUSE_WARN_THRESHOLD = _parse_int(os.environ.get('ABUSE_WARN_THRESHOLD'), 40)
+    ABUSE_BLOCK_THRESHOLD = _parse_int(os.environ.get('ABUSE_BLOCK_THRESHOLD'), 70)
     ABUSE_ALLOWED_DOMAINS = _parse_csv(os.environ.get('ABUSE_ALLOWED_DOMAINS')) or []
     ABUSE_BLOCKED_DOMAINS = _parse_csv(os.environ.get('ABUSE_BLOCKED_DOMAINS')) or []
     # Master switch for all external/local domain lists (built-in defaults + annexed lists)
@@ -157,18 +186,18 @@ class Config:
     ABUSE_ALLOW_LISTS = _parse_csv(os.environ.get('ABUSE_ALLOW_LISTS')) or []
     ABUSE_LISTS_CACHE_DIR = os.environ.get('ABUSE_LISTS_CACHE_DIR', '').strip()
     ABUSE_LISTS_AUTO_UPDATE = _parse_bool(os.environ.get('ABUSE_LISTS_AUTO_UPDATE'), default=True)
-    ABUSE_LISTS_REFRESH_HOURS = float(os.environ.get('ABUSE_LISTS_REFRESH_HOURS', 24))
-    ABUSE_LIST_MAX_BYTES = int(os.environ.get('ABUSE_LIST_MAX_BYTES', 15 * 1024 * 1024))
+    ABUSE_LISTS_REFRESH_HOURS = _parse_float(os.environ.get('ABUSE_LISTS_REFRESH_HOURS'), 24)
+    ABUSE_LIST_MAX_BYTES = _parse_int(os.environ.get('ABUSE_LIST_MAX_BYTES'), 15 * 1024 * 1024)
     SAFE_BROWSING_API_KEY = os.environ.get('SAFE_BROWSING_API_KEY', '').strip()
 
     # --- Logging ---
     LOG_FILE = os.environ.get('LOG_FILE', 'logs/app.log')
-    LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').upper()
+    LOG_LEVEL = (os.environ.get('LOG_LEVEL') or 'INFO').upper()
 
 
 class ProductionConfig(Config):
     """Production configuration."""
-    DATABASE_URI = os.environ.get('DATABASE_URI', 'sqlite:///data/urls.db')
+    DATABASE_URI = os.environ.get('DATABASE_URI') or 'sqlite:///data/urls.db'
 
 
 class DevelopmentConfig(Config):
