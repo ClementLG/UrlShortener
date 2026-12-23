@@ -90,7 +90,7 @@ def source_display_name(source: str) -> str:
         return 'MISP Bank Websites'
     if 'misp-warninglists' in lower and 'url-shortener' in lower:
         return 'MISP URL Shorteners'
-    if 'urlhaus.abuse.ch' in lower:
+    if 'urlhaus.abuse.ch' in lower or 'urlhaus-filter' in lower:
         return 'URLhaus Malware (abuse.ch)'
     if 'hagezi/dns-blocklists' in lower and 'tif.mini' in lower:
         return 'HaGeZi TIF Mini (Malware & Phishing)'
