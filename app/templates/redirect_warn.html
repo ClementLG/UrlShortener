@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t.warn_page_title }}{% endblock %}
+{% block container_class %}text-center{% endblock %}
+
+{% block content %}
+    {% include 'partials/logo.html' %}
+    <div class="mb-3 text-warning">
+        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2"/>
+        </svg>
+    </div>
+    <h1 class="h4 app-title mb-2">{{ t.warn_heading }}</h1>
+    <p class="app-subtitle mb-3">{{ t.warn_subtitle }}</p>
+
+    <div class="stat-tile mb-4 text-start">
+        <div class="small text-muted mb-1">{{ t.warn_dest_domain }}</div>
+        <div class="fw-semibold fs-5 mb-2 long-url">{{ target_host }}</div>
+        {% if target_host_ascii %}
+        <div class="small text-danger mb-2 font-monospace long-url">IDN / Punycode: {{ target_host_ascii }}</div>
+        {% endif %}
+        <div class="small text-muted mb-1">{{ t.warn_full_url }}</div>
+        <div class="small font-monospace long-url">{{ target_url }}</div>
+    </div>
+
+    <div class="d-grid gap-2 d-sm-flex justify-content-sm-center">
+        <a href="{{ target_url }}" rel="noopener noreferrer" class="btn btn-primary">{{ t.warn_continue }}</a>
+        <a href="/" class="btn btn-soft">{{ t.warn_cancel }}</a>
+    </div>
+{% endblock %}

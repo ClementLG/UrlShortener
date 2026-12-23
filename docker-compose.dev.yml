@@ -1,0 +1,54 @@
+services:
+  web:
+    build: .
+    init: true
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      FLASK_ENV: development
+      SECRET_KEY: test-secret-key
+      DATABASE_URI: sqlite:////app/data/urls.db
+      TRUST_PROXY_COUNT: 0
+      ENABLE_APIDOCS: "true"
+      RATELIMIT_ENABLED: "false"
+      ABUSE_EXTERNAL_LISTS_ENABLED: ${ABUSE_EXTERNAL_LISTS_ENABLED:-false}
+      LOG_FILE: ""
+      LOG_LEVEL: DEBUG
+    ports:
+      - "127.0.0.1:${TEST_HOST_PORT:-5001}:5000"
+    tmpfs:
+      - /app/data:mode=1777
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      start_period: 2s
+      retries: 15
+
+  tests:
+    build: .
+    init: true
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      FLASK_ENV: testing
+      TEST_BASE_URL: http://web:5000
+    volumes:
+      - ./tests:/app/tests:ro
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]

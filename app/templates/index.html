@@ -1,179 +1,133 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>URL Shortener</title>
-    <link rel="icon" href="{{ url_for('static', filename='images/favicon.ico') }}">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-    <div class="container">
-        <div class="card p-4 p-md-5">
-            {% include 'partials/logo.html' %}
-            <h1 class="h3 mb-4 text-center">URL Shortener</h1>
+{% extends "base.html" %}
 
-            <form id="shorten-form">
-                <div class="form-floating mb-3">
-                    <input type="text" class="form-control" id="long_url" name="long_url" placeholder="Enter your long URL" required pattern="^(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+)(?:[A-Z]{2,6}\.?|[A-Z0-9-]{2,}\.?)$" title="Please enter a valid URL.">
-                    <label for="long_url">URL to shorten</label>
-                </div>
-                <div class="form-floating mb-3">
-                    <select class="form-select" id="duration" name="duration">
-                        <option value="24h" selected>24 hours</option>
-                        <option value="48h">48 hours</option>
-                        <option value="1w">1 week</option>
-                    </select>
-                    <label for="duration">Lifetime</label>
-                </div>
-               <div class="text-center mb-3">
-                   <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#advanced-options" aria-expanded="false" aria-controls="advanced-options">
-                       Advanced options
-                   </button>
-               </div>
+{% block title %}{{ t.app_title }}{% endblock %}
 
-               <div class="collapse" id="advanced-options">
-                   <div class="form-floating mb-3">
-                       <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1">
-                       <label for="uses_limit">Usage Limit (optional)</label>
-                   </div>
-                   <div class="form-check mb-3">
-                       <input class="form-check-input" type="checkbox" id="long_url_option" name="long_url_option">
-                       <label class="form-check-label" for="long_url_option">
-                           Generate a very long URL
-                       </label>
-                   </div>
-               </div>
-                <div class="d-grid">
-                    <button type="submit" class="btn btn-primary btn-lg">Shorten</button>
-                </div>
-            </form>
+{% block content %}
+    {% include 'partials/logo.html' %}
+    <div class="text-center mb-4">
+        <h1 class="h3 app-title mb-1">{{ t.app_title }}</h1>
+        <p class="app-subtitle mb-0">{{ t.app_subtitle }}</p>
+    </div>
 
-            <div id="result" class="mt-4"></div>
-
-            <div class="text-center mt-4">
-                <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#history-collapse" aria-expanded="false" aria-controls="history-collapse" id="history-btn" disabled>
-                    View History
-                </button>
+    <form id="shorten-form" novalidate>
+        <div class="url-input-wrap mb-3">
+            <div class="form-floating">
+                <input type="url" class="form-control url-input-with-btn" id="long_url" name="long_url" placeholder="https://example.com/your-long-url" autocomplete="off" spellcheck="false" autofocus required>
+                <label for="long_url">{{ t.label_url }}</label>
             </div>
+            <button type="button" class="btn btn-soft btn-sm paste-inline-btn" id="paste-url-btn" title="{{ t.btn_paste }}" aria-label="{{ t.btn_paste }}">
+                {{ t.btn_paste }}
+            </button>
+        </div>
 
-            <div class="collapse mt-3" id="history-collapse">
-                <div class="card card-body" id="history">
-                    <!-- History will be injected here -->
-                </div>
+        <div class="form-floating mb-3">
+            <select class="form-select" id="duration" name="duration">
+                <option value="1h">{{ t.opt_1h }}</option>
+                <option value="24h" selected>{{ t.opt_24h }}</option>
+                <option value="48h">{{ t.opt_48h }}</option>
+                <option value="1w">{{ t.opt_1w }}</option>
+                <option value="30d">{{ t.opt_30d }}</option>
+            </select>
+            <label for="duration">{{ t.label_duration }}</label>
+        </div>
+
+        <div class="text-center mb-3">
+            <button class="btn btn-link btn-toggle-section" type="button" data-bs-toggle="collapse" data-bs-target="#advanced-options" aria-expanded="false" aria-controls="advanced-options">
+                <span>{{ t.btn_advanced }}</span>
+                <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="collapse" id="advanced-options">
+            {% if config.CUSTOM_SLUG_ENABLED %}
+            <div class="form-floating mb-3">
+                <input type="text" class="form-control" id="custom_slug" name="custom_slug" placeholder="my-event" minlength="{{ config.CUSTOM_SLUG_MIN_LENGTH }}" maxlength="{{ config.CUSTOM_SLUG_MAX_LENGTH }}" autocomplete="off" spellcheck="false">
+                <label for="custom_slug">{{ t.label_custom_slug }}</label>
+                <div class="form-text small">{{ t.hint_custom_slug }} ({{ config.CUSTOM_SLUG_MIN_LENGTH }}-{{ config.CUSTOM_SLUG_MAX_LENGTH }})</div>
             </div>
+            {% endif %}
+            <div class="form-floating mb-3">
+                <input type="password" class="form-control" id="password" name="password" placeholder="Optional password" maxlength="128" autocomplete="new-password">
+                <label for="password">{{ t.label_password }}</label>
+            </div>
+            <div class="form-floating mb-3">
+                <input type="number" class="form-control" id="uses_limit" name="uses_limit" placeholder="e.g., 10" min="1" max="1000000000" step="1">
+                <label for="uses_limit">{{ t.label_uses_limit }}</label>
+            </div>
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="burn_after_read" name="burn_after_read">
+                <label class="form-check-label small" for="burn_after_read">
+                    {{ t.label_burn_after_read }}
+                </label>
+            </div>
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="strip_tracking" name="strip_tracking" checked>
+                <label class="form-check-label small" for="strip_tracking">
+                    {{ t.label_strip_tracking }}
+                </label>
+            </div>
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" role="switch" id="long_url_option" name="long_url_option">
+                <label class="form-check-label small" for="long_url_option">
+                    {{ t.label_long_url_opt }}
+                </label>
+            </div>
+        </div>
 
-            <div class="mt-4 text-center">
-                <a href="/apidocs/" target="_blank">API Documentation</a>
+        <div class="d-grid">
+            <button type="submit" class="btn btn-primary btn-lg">{{ t.btn_shorten }}</button>
+        </div>
+    </form>
+
+    <div id="result" class="mt-4" aria-live="polite"></div>
+
+    <div class="text-center mt-3">
+        <button class="btn btn-soft btn-sm px-3" type="button" data-bs-toggle="collapse" data-bs-target="#history-collapse" aria-expanded="false" aria-controls="history-collapse" id="history-btn" disabled>
+            {{ t.btn_recent_links }}
+        </button>
+    </div>
+
+    <div class="collapse mt-3" id="history-collapse">
+        <div class="history-panel" id="history"></div>
+    </div>
+
+    <div class="kbd-legend d-none d-sm-flex" aria-label="Keyboard shortcuts">
+        <span><kbd id="kbd-paste-mod">Ctrl</kbd><span class="kbd-sep">+</span><kbd>V</kbd> {{ t.kbd_hint_paste }}</span>
+        <span><kbd>{{ t.kbd_key_enter }}</kbd> {{ t.kbd_hint_submit }}</span>
+    </div>
+
+    <footer class="app-footer">
+        {% if config.ENABLE_APIDOCS %}
+        <a href="/apidocs/" target="_blank" rel="noopener noreferrer" class="app-footer-link">{{ t.footer_api_docs }}</a>
+        <span aria-hidden="true">&middot;</span>
+        {% endif %}
+        <button type="button" class="app-footer-link" data-bs-toggle="modal" data-bs-target="#lists-modal" id="lists-modal-btn">
+            {{ t.footer_protection_lists }}
+        </button>
+    </footer>
+{% endblock %}
+
+{% block modals %}
+    <div class="modal fade" id="lists-modal" tabindex="-1" aria-labelledby="lists-modal-label" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 app-title" id="lists-modal-label">{{ t.modal_lists_title }}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t.btn_close }}"></button>
+                </div>
+                <div class="modal-body" id="lists-modal-body">
+                    <p class="text-muted text-center my-3">{{ t.modal_lists_loading }}</p>
+                </div>
             </div>
         </div>
     </div>
+    {% include 'partials/qr_modal.html' %}
+{% endblock %}
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-    <script>
-        document.getElementById('shorten-form').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const longUrl = document.getElementById('long_url').value;
-            const duration = document.getElementById('duration').value;
-            const usesLimit = document.getElementById('uses_limit').value;
-            const longUrlOption = document.getElementById('long_url_option').checked;
-            const resultDiv = document.getElementById('result');
-            const submitButton = e.target.querySelector('button[type="submit"]');
-
-            submitButton.disabled = true;
-            submitButton.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Shortening...`;
-
-            const response = await fetch('/api/urls', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    long_url: longUrl,
-                    duration: duration,
-                    uses_limit: usesLimit ? parseInt(usesLimit, 10) : null,
-                    long_url_option: longUrlOption
-                })
-            });
-
-            const data = await response.json();
-
-            if (response.ok) {
-                resultDiv.innerHTML = `
-                    <div class="alert alert-success" role="alert">
-                        <div>
-                            <strong>Success!</strong> Your short URL is ready:
-                            <a href="${data.short_url}" target="_blank" class="alert-link long-url">${data.short_url}</a>
-                        </div>
-                        <div>
-                            <button type="button" class="btn btn-sm btn-light" onclick="copyToClipboard('${data.short_url}')">Copy</button>
-                            <a href="/stats/${data.short_url.split('/').pop()}" class="btn btn-sm btn-info">Stats</a>
-                        </div>
-                    </div>
-                `;
-                saveUrlToHistory(longUrl, data.short_url);
-                displayHistory();
-            } else {
-                resultDiv.innerHTML = `
-                    <div class="alert alert-danger" role="alert">
-                        <strong>Error:</strong> ${data.error}
-                    </div>
-                `;
-            }
-            submitButton.disabled = false;
-            submitButton.innerHTML = 'Shorten';
-            return false;
-        });
-
-        function copyToClipboard(text) {
-            navigator.clipboard.writeText(text).then(() => {
-                alert("URL copied to clipboard!");
-            }, (err) => {
-                console.error('Could not copy text: ', err);
-            });
-        }
-
-        function saveUrlToHistory(longUrl, shortUrl) {
-            let history = JSON.parse(localStorage.getItem('url_history')) || [];
-            history.unshift({ long_url: longUrl, short_url: shortUrl });
-            if (history.length > 10) {
-                history.pop();
-            }
-            localStorage.setItem('url_history', JSON.stringify(history));
-        }
-
-        function displayHistory() {
-            const historyDiv = document.getElementById('history');
-            const historyBtn = document.getElementById('history-btn');
-            const history = JSON.parse(localStorage.getItem('url_history')) || [];
-
-            if (history.length > 0) {
-                historyBtn.disabled = false;
-                let html = '<ul class="list-group list-group-flush">';
-                history.forEach(item => {
-                    const shortCode = item.short_url.split('/').pop();
-                    html += `
-                        <li class="list-group-item d-flex justify-content-between align-items-center">
-                            <div class="long-url-container">
-                                <a href="${item.short_url}" target="_blank" title="${item.long_url}">${item.long_url}</a>
-                            </div>
-                            <div class="text-nowrap">
-                                <a href="/stats/${shortCode}" class="btn btn-sm btn-info">Stats</a>
-                                <button type="button" class="btn btn-sm btn-light ms-2" onclick="copyToClipboard('${item.short_url}')">Copy</button>
-                            </div>
-                        </li>
-                    `;
-                });
-                html += '</ul>';
-                historyDiv.innerHTML = html;
-            } else {
-                historyBtn.disabled = true;
-                historyDiv.innerHTML = '<p class="text-center text-muted">No history yet.</p>';
-            }
-        }
-
-        document.addEventListener('DOMContentLoaded', displayHistory);
-    </script>
-</body>
-</html>
+{% block extra_js %}
+<script src="{{ asset_url('vendor/qrcode.min.js') }}" defer></script>
+<script src="{{ asset_url('qr.js') }}" defer></script>
+<script src="{{ asset_url('app.js') }}" defer></script>
+{% endblock %}

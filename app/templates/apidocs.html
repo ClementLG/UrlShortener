@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Shortener - API Documentation</title>
+    <link rel="icon" href="{{ asset_url('images/favicon.ico') }}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/swagger-ui.css" crossorigin="anonymous">
+</head>
+<body>
+    <div id="swagger-ui" data-spec-url="{{ url_for('main.openapi_spec') }}"></div>
+    <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/swagger-ui-bundle.js" crossorigin="anonymous"></script>
+    <script src="{{ asset_url('apidocs.js') }}" defer></script>
+</body>
+</html>
