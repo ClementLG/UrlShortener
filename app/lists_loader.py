@@ -154,6 +154,10 @@ def _normalize_domain_entry(raw: str) -> str | None:
     if not entry or len(entry) > 253:
         return None
 
+    # Fast path for pure ASCII domains (avoids expensive IDNA stringprep on 100k+ entries)
+    if entry.isascii():
+        return entry if _DOMAIN_RE.match(entry) else None
+
     try:
         ascii_host = entry.encode('idna').decode('ascii').lower()
     except UnicodeError:
@@ -592,10 +596,20 @@ class ExternalListManager:
     def _rebuild_category_sets(self) -> None:
         with self._lock:
             for category in _ALL_CATEGORIES:
-                merged: set[str] = set()
-                for src in self.sources[category]:
-                    merged.update(self._source_domains.get((category, src), ()))
-                self._domains[category] = frozenset(merged)
+                non_empty = [
+                    self._source_domains[(category, src)]
+                    for src in self.sources[category]
+                    if self._source_domains.get((category, src))
+                ]
+                if not non_empty:
+                    self._domains[category] = frozenset()
+                elif len(non_empty) == 1:
+                    self._domains[category] = non_empty[0]
+                else:
+                    merged: set[str] = set()
+                    for s in non_empty:
+                        merged.update(s)
+                    self._domains[category] = frozenset(merged)
 
     @staticmethod
     def _is_remote(source: str) -> bool:
